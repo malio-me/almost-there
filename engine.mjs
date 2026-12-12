@@ -5757,7 +5757,7 @@ function parallelRoutine(s,before,focusActor,actorId,selected,deferred,occupied)
  const treatment=q.intent==='treat'&&p.care?.patientId!==actorId&&keys('healthCare');
  const purpose=q.inputs?.purpose;
  const dialoguePurposes=['converse','ask','thank','apologise','offer-friendship','request-loan','repay-loan','request-household-aid','request-service','promise-service','request-mentorship','invite-party','request-expedition'];
- const conversation=q.intent==='interact'&&p.social&&keys('social')&&(!q.inputs&&['greet','request-knowledge','expedition-agreement'].includes(t.social?.kind)||dialoguePurposes.includes(purpose)&&q.inputs.npcDecision===undefined);
+ const conversation=q.intent==='interact'&&p.social&&!p.social.interpreter&&keys('social')&&(!q.inputs&&['greet','request-knowledge','expedition-agreement'].includes(t.social?.kind)||dialoguePurposes.includes(purpose)&&q.inputs.npcDecision===undefined);
  const careRequest=q.intent==='request-care'&&p.social&&keys('healthCare')&&!q.inputs;
  const participant=p.trainingMentorship?.mentor??(job&&p.profession.mentorship?p.profession.p.mentor.actor:treatment?p.care.patientId:(conversation||careRequest)?p.social.npcId:null);
  const other=participant?s.actors[participant]:null,slot=participant?occupied?.get(participant):undefined;

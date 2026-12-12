@@ -157,6 +157,15 @@ function academyBatch(r,progressionDifficulty='standard'){
  const extra=academyExpansion[id],assistant=id+'-faculty-2';
  person(b,{id:assistant,name:extra.faculty[0],location:academy,age:extra.faculty[2],story:extra.faculty[0]+' teaches '+extra.faculty[1]+'.',traits:[62,93,83,75,53],job:career('scholarship',['research','instruction'],24,28),org:academy,goal:id+'-lecture-duty',share:[schoolFact,EXAM_FACT]});
  for(const [i,[name,age,story,profile,traits]] of extra.students.entries()){const sid=id+'-student-'+(i+3);person(b,{id:sid,name,location:academy,age,story,traits,job:career('scholarship',['research'],2,1),org:academy,group:'academic',profile,goal:id+'-study-duty',share:[schoolFact,EXAM_FACT]});students.push(sid);relation(b,sid,students[0],8+i*5,32-i*5);}
+ if(id==='valedorn'){
+  const spoken='fact-old-imperial-oral-account',service='fact-old-imperial-interpreter';
+  b.facts[spoken]=fact(academy,'An oral tradition distinguishes the imperial waterway overseers from the engineers who maintained its gates.');
+  b.facts[service]=fact(academy,'The Valedorn faculty offer voluntary interpreted conversations about Old Imperial oral history using Trade Speech.');
+  for(const [actor,skills] of [[professor,['old-imperial-speech']],[assistant,['old-imperial-speech','trade-speech']]]){const bio='fact-'+actor+'-biography';b.backgrounds[actor].careers.linguistics={fact:bio,record:{cp:12,skills,qualifications:[],reputation:5}};}
+  b.actors[professor].knowledge.push(spoken);b.actors[professor].agency.shareable.push(spoken);b.actors[assistant].knowledge.push(service);b.actors[assistant].agency.shareable.push(service);
+  b.targets['old-imperial-oral-direct']={location:academy,progress:0,social:{npc:professor,kind:'request-knowledge',topic:spoken,seconds:300,language:{profession:'linguistics',mastery:{'old-imperial-speech':10}}}};
+  b.targets['old-imperial-oral-interpreted']={location:academy,progress:0,social:{...b.targets['old-imperial-oral-direct'].social,seconds:600,interpreter:{actor:assistant,notice:service,bridge:{profession:'linguistics',mastery:{'trade-speech':10}}}}};
+ }
  for(const sid of students){const a=b.actors[sid];if(!a.knowledge.includes(EXAM_FACT))a.knowledge.push(EXAM_FACT);a.agency.goals.push({id:'continental-examination',intent:'qualify',targetId:id+'-research-exam',motive:'growth',priority:20,repeat:false,done:false});}
  b.entities[academy].links.push(link('actor',assistant),...students.slice(2).map(s=>link('actor',s)));
  b.accounts.push(academy);b.stocks[academy]={};
@@ -431,7 +440,7 @@ function buildFoundation({campaignId,playerName,region,playerAge,seed=123456789,
  const base=batch();base.accounts.push('a');base.stocks.a={};base.lifecycles.a={ageSeconds:playerAge*YEAR};
  base.professions={governance:prof(['administration','diplomacy'],'Court assistant','Senior administrator'),scholarship:prof(['research','instruction'],'Scholar','Senior scholar'),'guild-service':prof(['administration','assessment'],'Guild assistant','Senior guild officer')};
  Object.assign(base.professions,regionalPowerProfessions(prof),faithProfessions(prof),{adventuring:adventurerProfession(),'beast-training':{skills:['handling'],talent:{handling:'beast-handling'},specialisations:{'biological-conditioning':{mastery:{handling:20},precision:1,workmanship:0},'dangerous-beast-handling':{mastery:{handling:20},precision:1,workmanship:0}},qualifications:[],levels:[{cp:0,title:'Animal Handler'},{cp:6,title:'Beast Trainer',recognition:{mastery:{handling:20}}},{cp:20,title:'Experienced Beast Trainer',recognition:{mastery:{handling:40}}}]}},huntCraftProfessions());
- base.professions.linguistics=prof(['old-imperial-script','old-imperial-speech','hydraulic-terminology'],'Language student','Linguist');
+ base.professions.linguistics=prof(['old-imperial-script','old-imperial-speech','hydraulic-terminology','trade-speech','dravaryn-script','elaris-speech','lythrian-nautical-terms'],'Language student','Linguist');
  base.professions.scholarship.qualifications.push('concord-742-research');base.professions.scholarship.talent={research:'academic',instruction:'instruction'};
  base.professions.governance.talent={administration:'administration',diplomacy:'diplomacy'};
  base.professions['guild-service'].talent={administration:'administration',assessment:'academic'};
@@ -462,8 +471,9 @@ function buildFoundation({campaignId,playerName,region,playerAge,seed=123456789,
  languages.facts[notice]=fact(archive,'A preserved Old Imperial inscription records an ancient waterway. Its script and technical terminology must be understood separately.');
  languages.facts[translation]={entityId:archive,kind:'fact',discovery:'resolved',text:'The inscription describes a raised spillway and a separate inspection passage; its builders distinguished drainage from navigable channels.'};
  languages.targets['old-imperial-notice']={location,progress:0,context:{publicNotice:true,description:'Inspect the public inscription facsimile',dc:1,cost:0,seconds:60,uses:1,requiresKnowledge:[],successFacts:[notice]}};
- for(const skill of ['old-imperial-script','old-imperial-speech','hydraulic-terminology'])languages.targets['study-'+skill]={location,progress:0,profession:{kind:'apprentice',profession:'linguistics',minimumCP:0,cost:0,seconds:1800,dc:1,cp:1,uses:100,requiresSkills:[],requiresQualifications:[],skill,wage:0,fee:0,employer:archive,reputation:0,development:{skills:[skill],challenge:45}}};
+ for(const skill of ['old-imperial-script','old-imperial-speech','hydraulic-terminology','trade-speech'])languages.targets['study-'+skill]={location,progress:0,profession:{kind:'apprentice',profession:'linguistics',minimumCP:0,cost:0,seconds:1800,dc:1,cp:1,uses:100,requiresSkills:[],requiresQualifications:[],skill,wage:0,fee:0,employer:archive,reputation:0,development:{skills:[skill],challenge:45}}};
  languages.targets['translate-old-imperial-inscription']={location,progress:0,context:{description:'Decipher the Old Imperial waterway inscription',dc:1,cost:0,seconds:600,uses:1,requiresKnowledge:[notice],successFacts:[translation],research:{tools:{},samples:{},language:{profession:'linguistics',mastery:{'old-imperial-script':10,'hydraulic-terminology':10}}}}};
+ for(const [region,skill] of [['dravaryn','dravaryn-script'],['elaris','elaris-speech'],['lythria','lythrian-nautical-terms']])languages.targets['study-'+skill]={location:region+'-capital',progress:0,profession:{...languages.targets['study-trade-speech'].profession,skill,employer:region+'-academy',development:{skills:[skill],challenge:45}}};
  s=register(s,languages,'language-instruction');
  s=register(s,continentalBirthRegions(regions),'continental-birth-regions');
  // Trial realm links require the registered Dravaryn capital; train only after regional entities exist.

@@ -34,7 +34,7 @@ const unique=xs=>Array.isArray(xs)&&xs.every(label)&&new Set(xs).size===xs.lengt
 const traits=['ambition','diligence','caution','compassion','sociability'];
 const dimensions=['trust','respect','affection','fear','resentment','loyalty','dependence','compatibility'];
 const motives=['growth','survival','duty','aid','social'];
-const intents=()=>['practice','demonstrate','awaken','rest','treat','interact','request-care','move','work','qualify','apprentice','attempt','craft','buy','sell','gather','appraise','equip','unequip','repair','commission','cancel-commission','certify','read','join','leave','appoint','contribute','withdraw','found','invite-member','accept-recruitment','decline-recruitment','revoke-recruitment','create-role','set-recruitment','configure-policy','brief-member','end-employment','establish-office','premises-sale','acquire-premises','dispatch-freight','issue-stock','store-stock','deliver-freight','offer-freight','recover-freight','accept-freight','decline-freight','configure-supply',...politicalIntents(),...estateIntents,...divineIntents,'cultivate-martial','cultivate-soul','cultivate-arcane','cultivate-runic','cultivate-dimensional','cultivate-transmutation','cultivate-covenant','cultivate-mysticism','cultivate-godhood','patronage'];
+const intents=()=>['practice','demonstrate','awaken','rest','treat','interact','request-care','move','work','qualify','apprentice','attempt','craft','buy','sell','gather','appraise','equip','unequip','repair','commission','cancel-commission','certify','read','join','leave','appoint','contribute','withdraw','allocate-military','release-military','found','invite-member','accept-recruitment','decline-recruitment','revoke-recruitment','create-role','set-recruitment','configure-policy','brief-member','end-employment','establish-office','premises-sale','acquire-premises','dispatch-freight','issue-stock','store-stock','deliver-freight','offer-freight','recover-freight','accept-freight','decline-freight','configure-supply',...politicalIntents(),...estateIntents,...divineIntents,'cultivate-martial','cultivate-soul','cultivate-arcane','cultivate-runic','cultivate-dimensional','cultivate-transmutation','cultivate-covenant','cultivate-mysticism','cultivate-godhood','patronage'];
 const pair=(actorId,targetId)=>JSON.stringify([actorId,targetId]);
 export function validateAgencies(s){
  const nonNpcControllers=new Set(Object.values(s.actors).filter(a=>!Object.hasOwn(a,'agency')).map(a=>a.controller));
@@ -73,6 +73,7 @@ export function validateSocial(s,t){
  const p=t.social;
  if(!rec(p)||!id(p.npc)||!s.actors[p.npc]?.agency||!['greet','request-knowledge','expedition-agreement'].includes(p.kind)||!uint(p.seconds)||p.seconds===0||p.kind==='request-knowledge'&&!label(p.topic)||p.kind==='greet'&&Object.hasOwn(p,'topic')||t.healthCare||t.nativePractice||t.nativeChallenge||t.physical)throw Error('invalid social target');
  if(p.language!==undefined&&(!['greet','request-knowledge'].includes(p.kind)||!validLanguageRequirement(s,p.language)))throw Error('invalid social language');
+ if(p.interpreter!==undefined){const x=p.interpreter;if(p.kind!=='request-knowledge'||!p.language||!rec(x)||Object.keys(x).some(k=>!['actor','notice','bridge'].includes(k))||!id(x.actor)||x.actor===p.npc||!s.actors[x.actor]?.agency||!id(x.notice)||s.world?.facts[x.notice]?.kind!=='fact'||!validLanguageRequirement(s,x.bridge))throw Error('invalid interpreter service');}
  if(p.kind==='expedition-agreement'){
   const job=s.targets[p.report],r=job?.profession?.surveyReport;
   if(Object.keys(p).some(k=>!['npc','kind','seconds','leader','report'].includes(k))||!s.actors[p.leader]?.living||p.leader===p.npc||r?.companion!==p.npc||s.targets[r.agreement]!==t||job.location!==t.location)throw Error('invalid expedition agreement');
@@ -286,6 +287,17 @@ export function prepareInteraction(s,a,t,q){
  if(!consent&&!populationAdult(s,npcId)&&!(p.kind==='greet'&&ordinaryDialogue(q.inputs)&&populationCanConverse(s,npcId)))return {reason:'population-minor'};
  if(npc.location!==a.location||!artifactSpiritActive(s,npcId))return {reason:'access'};
  if(npc.living.health.hp===0)return {reason:'patient-unresponsive'};
+ if(!consent&&p.interpreter){
+  const x=p.interpreter,i=s.actors[x.actor];
+  if(q.inputs||q.actorId===x.actor||!a.knowledge.includes(x.notice))return {reason:'interpreter-unknown'};
+  if(i.location!==a.location||!i.living.health.hp||!populationAdult(s,x.actor)||!artifactSpiritActive(s,x.actor))return {reason:'interpreter-unavailable'};
+  if(!languageReady(npc,p.language)||!languageReady(i,p.language)||!languageReady(i,x.bridge)||!languageReady(a,x.bridge))return {reason:'language-comprehension'};
+  const n=i.agency,r=relation(n,q.actorId),speaker=npc.agency,sr=relation(speaker,x.actor);
+  // Each NPC decides independently. A refusal does not disclose the fact.
+  const willing=r.trust-r.resentment+Math.floor((n.personality.compassion+n.personality.sociability)/2)>=40+Math.floor(n.personality.caution/4);
+  const shared=willing&&speaker.shareable.includes(p.topic)&&npc.knowledge.includes(p.topic)&&sr.trust-sr.resentment>=-10;
+  return {npcId,outcome:shared?'shared':'declined',...(shared?{topic:p.topic}:{}),interpreter:{actor:x.actor,accepted:willing},window:0,action:{cost:0,seconds:p.seconds,dc:0}};
+ }
  if(!consent&&(!languageReady(a,p.language)||!languageReady(npc,p.language)))return {reason:'language-comprehension'};
  const seconds=consent?p.consentSeconds:p.seconds;
  if(consent&&(!p.uses||s.time>Number.MAX_SAFE_INTEGER-seconds-p.consentWindow))return {reason:!p.uses?'supplies':'overflow'};
@@ -326,8 +338,9 @@ export function applyInteraction(s,q,p){
  if(p.exchange)applyExchangeDialogue(s,p.exchange);
  if(p.marriage?.fee){s.economy.balances[p.marriage.payer]-=p.marriage.fee;s.economy.balances[p.marriage.recipient]+=p.marriage.fee;}
  if(p.delta)adjust(n,q.actorId,p.delta);
- if(!p.directProvision)remember(s,n,p.decisionActor??q.actorId,q.targetId,q.intent,p.outcome);
- return {npcId:p.npcId,outcome:p.outcome,...(p.expedition?{expedition:true,expeditionRecord:{agreement:q.targetId,leader:s.targets[q.targetId].social.leader,companion:p.npcId,time:s.time}}:{}) ,...(p.topic?{topic:p.topic}:{}),...(p.dialogue?{dialogue:p.dialogue}:{}),...(p.loan?{loan:p.loan}:{}),...(p.commitment?{commitment:p.commitment}:{}),...(p.bond?{bond:p.bond}:{}),...(p.support?{support:p.support}:{}),...(p.exchange?{exchange:p.exchange}:{}),...(p.marriage?{marriage:p.marriage}:{}),...(p.familyPlan?{familyPlan:p.familyPlan}:{}),...(p.mentorship?{mentorship:p.mentorship}:{}),...(p.party?{party:p.party}:{}),...(p.mount?{mount:p.mount}:{}),...(p.beastBreeding?{beastBreeding:p.beastBreeding}:{})};
+ if(p.interpreter){const i=s.actors[p.interpreter.actor];remember(s,i.agency,q.actorId,q.targetId,q.intent,p.interpreter.accepted?(p.outcome==='shared'?'interpreted':'interpretation-declined-by-speaker'):'interpreter-declined');if(p.topic&&!i.knowledge.includes(p.topic))i.knowledge.push(p.topic);}
+ if(!p.directProvision&&(!p.interpreter||p.interpreter.accepted))remember(s,n,p.decisionActor??q.actorId,q.targetId,q.intent,p.outcome);
+ return {npcId:p.npcId,outcome:p.outcome,...(p.interpreter?{interpreter:p.interpreter}:{}),...(p.expedition?{expedition:true,expeditionRecord:{agreement:q.targetId,leader:s.targets[q.targetId].social.leader,companion:p.npcId,time:s.time}}:{}) ,...(p.topic?{topic:p.topic}:{}),...(p.dialogue?{dialogue:p.dialogue}:{}),...(p.loan?{loan:p.loan}:{}),...(p.commitment?{commitment:p.commitment}:{}),...(p.bond?{bond:p.bond}:{}),...(p.support?{support:p.support}:{}),...(p.exchange?{exchange:p.exchange}:{}),...(p.marriage?{marriage:p.marriage}:{}),...(p.familyPlan?{familyPlan:p.familyPlan}:{}),...(p.mentorship?{mentorship:p.mentorship}:{}),...(p.party?{party:p.party}:{}),...(p.mount?{mount:p.mount}:{}),...(p.beastBreeding?{beastBreeding:p.beastBreeding}:{})};
 }
 
 // An observed assault changes the defender's own disposition, not its decisions.
