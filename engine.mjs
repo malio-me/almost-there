@@ -5151,7 +5151,7 @@ function selectNpc(s,q,principal,eligible=()=>true,contactAwareness){
  // planner, not through player commands or automatic success.
  const held=activeControl(s,q.actorId),apprehensions=judicialApprehension(s,q.actorId);
  if(held){
-  if(held.role==='holder'&&held.phase==='captured'&&a.agency.personality.diligence>=60){
+  if(held.role==='holder'&&held.phase==='captured'&&(a.agency.personality.diligence>=60||apprehensions.includes(held.victim))){
    for(const opt of justiceOptions(s,q.actorId).filter(x=>x.kind==='admit-custody')){
     const selected={...q,targetId:opt.targetId,intent:opt.intent,inputs:opt.inputs};
     const planned=planAction(s,selected,principal),goal={id:opt.targetId,source:'justice',targetId:opt.targetId,intent:opt.intent,inputs:opt.inputs,motive:'duty',priority:95,repeat:true,done:false};
