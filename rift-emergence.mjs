@@ -319,7 +319,7 @@ export function advanceRiftEmergence(s,register){
 }
 export function localSurveyOptions(s,actorId){
  const a=s.actors[actorId];if(!a?.living?.health.hp)return [];
- return Object.entries(s.targets).filter(([targetId,t])=>{const c=t.context;return c?.sharedSurvey===true&&!t.opportunity&&territorySurveyAllowed(s,actorId,targetId,c.seconds)&&t.location===a.location&&c.uses&&c.successFacts.some(k=>!a.knowledge.includes(k))&&c.requiresKnowledge.every(k=>a.knowledge.includes(k))&&a.mana>=c.cost&&(!c.riftSurvey||canCrossRift(s.dimensionalRifts[c.riftSurvey],s.time,c.seconds));}).map(([targetId,t])=>({targetId,description:t.context.description,seconds:t.context.seconds,cost:t.context.cost}));
+ return Object.entries(s.targets).filter(([targetId,t])=>{const c=t.context;return c?.sharedSurvey===true&&!t.secret&&!t.opportunity&&territorySurveyAllowed(s,actorId,targetId,c.seconds)&&t.location===a.location&&c.uses&&c.successFacts.some(k=>!a.knowledge.includes(k))&&c.requiresKnowledge.every(k=>a.knowledge.includes(k))&&a.mana>=c.cost&&(!c.riftSurvey||canCrossRift(s.dimensionalRifts[c.riftSurvey],s.time,c.seconds));}).map(([targetId,t])=>({targetId,description:t.context.description,seconds:t.context.seconds,cost:t.context.cost}));
 }
 export function surveyGoals(s,actorId){
  const a=s.actors[actorId],p=a.agency.personality;
@@ -342,9 +342,15 @@ export function frontierOptions(s,actorId){
  for(const [id,region] of Object.entries(s.worldScopes??{})){
   if(region.kind!=='region'||!id.startsWith('natural-')||!id.endsWith('-region')||!region.locations.includes(a.location)||!a.knowledge.includes(region.fact))continue;
   const base=id.slice(0,-7);
-  for(const suffix of ['gather','gather-secondary','appraise-mineral','appraise-secondary','forage','harvest-fibre','appraise-fibre','rest','recover-mana','recover-fragment','enter-ruin','leave-ruin','enter-town','leave-town','buy-grain','sell-mineral',...Array.from({length:MAX_CHAMBERS},(_,i)=>['enter-chamber-'+(i+1),'leave-chamber-'+(i+1)]).flat()]){
-   const targetId=base+'-'+suffix,t=s.targets[targetId],g=t?.goods,c=t?.healthCare;
-   if(!t||t.location!==a.location)continue;
+  const ordinary=['gather','gather-secondary','appraise-mineral','appraise-secondary','forage','harvest-fibre','appraise-fibre','rest','recover-mana','recover-fragment','enter-ruin','leave-ruin','enter-town','leave-town','buy-grain','sell-mineral'].map(suffix=>base+'-'+suffix);
+  // Later GM-authored rooms use the same persistent region and passage
+  // owners. The initial procedural generation bound is not a dungeon limit.
+  const additions=Object.entries(s.targets).filter(([id,t])=>t.location===a.location&&!t.secret&&(
+   t.travel&&region.locations.includes(t.travel.to)&&(id.startsWith(base+'-enter-chamber-')||id.startsWith(base+'-leave-chamber-'))||
+   t.goods?.kind==='gather'&&id.startsWith(base+'-recover-chamber-'))).map(([id])=>id);
+  for(const targetId of new Set([...ordinary,...additions])){
+   const t=s.targets[targetId],g=t?.goods,c=t?.healthCare;
+   if(!t||t.secret||t.location!==a.location)continue;
    if(g&&g.uses&&g.requiresKnowledge.every(k=>a.knowledge.includes(k))&&(g.kind!=='appraise'||!!s.goods.stocks[actorId]?.[g.item]&&!a.knowledge.includes(g.appraisal.fact)))options.push({targetId,intent:g.kind,item:g.item,seconds:g.seconds,cost:g.cost,...(g.price?{price:g.price}: {})});
    if(c&&c.uses&&(!c.knowledge||a.knowledge.includes(c.knowledge)))options.push({targetId,intent:'rest',seconds:c.seconds,cost:c.cost});
    if(t.travel&&(!t.travel.knowledge||a.knowledge.includes(t.travel.knowledge)))options.push({targetId,intent:'move',to:t.travel.to,seconds:t.travel.seconds,cost:t.travel.cost});
@@ -358,28 +364,35 @@ export function frontierOptions(s,actorId){
 // A local return tree is derived from the actual authored passage actions.
 // No saved quest cursor: discovery and location are the explorer's progress.
 function interiorExpedition(s,actorId,base,region,anchor,goal){
- const a=s.actors[actorId],h=a.living.health,p=a.agency.personality,known=k=>a.knowledge.includes(k),location=a.location,landing=base+'-landing',root=base+'-ruin',town=base+'-town',interval=a.agency.routine.interval;
+ const a=s.actors[actorId],h=a.living.health,p=a.agency.personality,known=k=>a.knowledge.includes(k),location=a.location,landing=base+'-landing',root=base+'-ruin',town=base+'-town',interval=a.agency.routine?.interval??0;
  const back=s.targets[base+'-pass-back'],window=riftWindow(s.dimensionalRifts[back.travel.rift],s.time);
- const isRoom=loc=>loc===root||loc.startsWith(base+'-chamber-');
+ const isRoom=loc=>region.locations.includes(loc)&&(loc===root||loc.startsWith(base+'-chamber-'));
  const suffix=loc=>loc===root?'ruin':loc.slice(base.length+1);
  const exit=loc=>base+'-leave-'+(loc===town?'town':suffix(loc));
  const enters=loc=>frontierRoutes.filter(([,t])=>t.location===loc&&isRoom(t.travel.to)&&known(t.travel.knowledge));
- const frontierRoutes=Object.entries(s.targets).filter(([id,t])=>id.startsWith(base+'-enter-')&&t.travel&&region.locations.includes(t.travel.to));
- const study=loc=>s.targets[base+'-survey-'+suffix(loc)]?.context;
- // Only known room identities and known connecting passages can select
- // unexplored work. No remote stock or creature inspection.
+ const frontierRoutes=Object.entries(s.targets).filter(([id,t])=>id.startsWith(base+'-enter-')&&!t.secret&&t.travel&&region.locations.includes(t.travel.to));
+ const surveys=loc=>Object.entries(s.targets).filter(([id,t])=>id.startsWith(base+'-survey-')&&!t.secret&&t.location===loc&&t.context?.sharedSurvey&&t.context.siteSurvey===base+'-region');
+ // New local surveys can reveal later openings even after the original
+ // survey is complete. Iterate only through disclosed connected rooms.
  function unfinished(loc){
-  const c=study(loc);
-  if(c?.uses&&c.requiresKnowledge.every(known)&&c.successFacts.some(k=>!known(k)))return true;
-  return enters(loc).some(([,t])=>unfinished(t.travel.to));
+  const seen=new Set(),pending=[loc];
+  while(pending.length){
+   const room=pending.pop();if(seen.has(room))continue;seen.add(room);
+   if(surveys(room).some(([,t])=>t.context.uses&&t.context.requiresKnowledge.every(known)&&t.context.successFacts.some(k=>!known(k))))return true;
+   for(const [,t] of enters(room))pending.push(t.travel.to);
+  }
+  return false;
  }
  function reserve(loc){
   let mana=back.travel.cost,seconds=back.travel.seconds+interval;
-  for(let i=0;loc!==landing&&i<=MAX_CHAMBERS+1;i++){
-   const t=s.targets[exit(loc)];if(!t?.travel)return null;
+  const seen=new Set();
+  while(loc!==landing){
+   if(seen.has(loc)||!region.locations.includes(loc))return null;seen.add(loc);
+   const t=s.targets[exit(loc)];if(!t?.travel||t.secret||t.location!==loc||t.travel.knowledge&&!known(t.travel.knowledge))return null;
    mana+=t.travel.cost;seconds+=t.travel.seconds+interval;loc=t.travel.to;
+   if(!Number.isSafeInteger(mana)||!Number.isSafeInteger(seconds))return null;
   }
-  return loc===landing?{mana,seconds}:null;
+  return {mana,seconds};
  }
  const fits=(loc,cost,seconds)=>{const z=reserve(loc);return !!z&&window.schedule==='open'&&a.mana>=z.mana+cost+2&&window.windowClosesAt-s.time>=z.seconds+seconds+2*interval;};
  const healthy=h.hp>Math.ceil(h.maxHp/2);
@@ -395,11 +408,15 @@ function interiorExpedition(s,actorId,base,region,anchor,goal){
  // Once inside, safe retreat applies even to a less ambitious explorer
  // who entered on another goal or whose access window has since closed.
  if(healthy&&p.ambition>=85&&isRoom(location)){
-  const survey=localSurveyOptions(s,actorId).find(x=>x.targetId===base+'-survey-'+suffix(location));
-  if(survey&&fits(location,survey.cost,survey.seconds))return goal(survey.targetId,'attempt','growth',75);
+  const localIds=new Set(surveys(location).map(([id])=>id));
+  const survey=localSurveyOptions(s,actorId).find(x=>localIds.has(x.targetId)&&fits(location,x.cost,x.seconds));
+  if(survey)return goal(survey.targetId,'attempt','growth',75);
   for(const [targetId,t] of enters(location))if(unfinished(t.travel.to)&&fits(t.travel.to,t.travel.cost+2,t.travel.seconds+24))return goal(targetId,'move','growth',70);
-  const gather=s.targets[base+'-recover-fragment'],g=gather?.goods,stock=s.goods.stocks[actorId];
-  if(g&&gather.location===location&&g.uses&&g.requiresKnowledge.every(known)&&!(stock[g.item]>0)&&(s.goods.stocks[g.vendor]?.[g.item]??0)>=g.quantity&&fits(location,g.cost,g.seconds))return goal(base+'-recover-fragment','gather','growth',70);
+  const stock=s.goods.stocks[actorId];
+  for(const [id,t] of Object.entries(s.targets)){
+   const g=t.goods;
+   if((id===base+'-recover-fragment'||id.startsWith(base+'-recover-chamber-'))&&!t.secret&&t.location===location&&g?.kind==='gather'&&g.uses&&g.requiresKnowledge.every(known)&&!(stock[g.item]>0)&&(s.goods.stocks[g.vendor]?.[g.item]??0)>=g.quantity&&fits(location,g.cost,g.seconds))return goal(id,'gather','growth',70);
+  }
  }
  return goal(leave,'move','survival',100);
 }
