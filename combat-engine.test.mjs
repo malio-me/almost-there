@@ -1793,6 +1793,13 @@ test('DA-09 delegated custody requires actual travel, local authority, and a dis
  gm('gm-reveal',{actorId:'a',facts:['fact-new-sentence']});
  assert.equal(view(s,'a','player').judicialBounties[0].funded,false);
  s.economy.balances.court=10;const before=s.economy.balances.a;assert.equal(view(s,'a','player').judicialBounties[0].funded,true);
+ // A separate disposable branch starts the hunter at the original site.
+ // A disclosed rumour, not the actual remote suspect position, motivates travel.
+ const home=structuredClone(s);home.actors.a.location='yard';home.actors.a.combatCoordinates={location:'yard',x:0,y:0};home.actors.a.controller='world';home.actors.a.agency={personality:{ambition:95,diligence:80,caution:20,compassion:30,sociability:10},relationships:{},goals:[],memory:[],consents:[],shareable:[],carePolicy:'open'};
+ const rumor=resolve(home,{requestId:'pursuit-report',campaignId:home.campaignId,rulesVersion:home.rulesVersion,expectedRevision:home.revision,intent:'gm-register',inputs:{facts:{'fact-border-sighting':{entityId:'person-b',text:'The accused was reportedly seen at the border.',kind:'rumour',discovery:'narrative',judicialSighting:{caseId:'entry',location:'border',observedAt:home.time,validUntil:home.time+60}}}}},'gm');assert.equal(rumor.result.status,'committed',JSON.stringify(rumor.result));
+ const heard=resolve(rumor.state,{requestId:'pursuit-disclosed',campaignId:home.campaignId,rulesVersion:home.rulesVersion,expectedRevision:rumor.state.revision,intent:'gm-reveal',inputs:{actorId:'a',facts:['fact-border-sighting']}},'gm');assert.equal(heard.result.status,'committed',JSON.stringify(heard.result));
+ const chased=resolve(heard.state,req(heard.state,'a','a','npc-turn'),'world');assert.equal(chased.result.npcAction?.targetId,'borderTravel',JSON.stringify(chased.result));assert.equal(chased.state.actors.a.location,'border');
+
  for(const [who,mode,opponent] of [['b','surrender','a'],['a','capture','b']]){
   const p=inspectComposition({text:JSON.stringify(s)},s.campaignId,s.actors[who].controller,who,{control:{mode,opponent}});assert.ok(p.ready,JSON.stringify(p));apply(p.targetId,who,p.inputs);
  }

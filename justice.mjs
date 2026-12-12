@@ -290,6 +290,36 @@ export function justiceOptions(s,who,ready=()=>true){
 }
 // A disclosed sentence is a reason to attempt apprehension, never a
 // substitute for contact, successful control, consent or prison admission.
+// A dated report may be mistaken. It is a lead, not a live location lookup.
+// The GM authors and discloses it using the ordinary world fact owner.
+export function validJudicialSighting(s,f){
+ const x=f?.judicialSighting,c=s.justiceCases?.[x?.caseId],l=c&&s.justiceLaws[caseLaw(s,x.caseId)];
+ return only(x,['caseId','location','observedAt','validUntil'])&&id(x.caseId)&&id(x.location)&&!!l?.custody&&int(x.observedAt,c.time,s.time)&&int(x.validUntil,x.observedAt+1,Number.MAX_SAFE_INTEGER)&&f.discovery==='narrative'&&['fact','rumour'].includes(f.kind)&&s.world?.entities[f.entityId]?.links.some(k=>k.kind==='actor'&&k.id===c.suspect)&&!!admissionSite(l,x.location);
+}
+export function judicialPursuitGoals(s,who,routeToward){
+ const a=s.actors[who],p=a?.agency?.personality;
+ if(!p||!live(s,who)||a.wildlife||activeControl(s,who)||activeJudicialCustody(s,who))return [];
+ const latest=new Map();
+ for(const k of a.knowledge){
+  const f=s.world?.facts[k],x=f?.judicialSighting;if(!x)continue;
+  const old=latest.get(x.caseId);
+  if(!old||x.observedAt>old.observedAt||x.observedAt===old.observedAt&&f.revision>old.revision)latest.set(x.caseId,{...x,revision:f.revision,fact:k});
+ }
+ const out=[];
+ // Removing secret routes from the preview prevents an undisclosed path
+ // from directing the decision, even as a later leg of the journey.
+ const knownRoutes={...s,targets:Object.fromEntries(Object.entries(s.targets).filter(([,t])=>!own(t,'secret')))};
+ for(const [key,x] of latest){
+  if(x.validUntil<=s.time||x.location===a.location)continue;
+  const c=s.justiceCases?.[key],law=c&&caseLaw(s,key),l=law&&s.justiceLaws[law];
+  if(!l?.custody||c.custody||!['assessed','paid'].includes(c.status)||[c.suspect,c.judge,c.reviewer,caseVictim(s,key)].includes(who)||!knowsCurrentJudgment(s,who,key))continue;
+  const duty=p.diligence>=60&&admissionOfficer(s,who,l,key,x.location),paid=p.ambition>=p.caution+20&&bountyAmount(s,who,l,key,x.location);
+  if(!duty&&!paid||!Object.entries(s.justiceActions).some(([k,v])=>v.law===law&&v.kind==='admit-custody'&&s.targets[k].location===x.location&&s.targets[k].context.requiresKnowledge.every(f=>a.knowledge.includes(f))))continue;
+  // No read of the suspect's actual remote position, resources or health.
+  for(const targetId of routeToward(knownRoutes,a,x.location))out.push({id:targetId+'-'+x.fact,source:'justice',targetId,intent:'move',motive:duty?'duty':'growth',priority:65,repeat:true,done:false});
+ }
+ return out;
+}
 export function judicialApprehension(s,who){
  const a=s.actors[who],p=a?.agency?.personality;
  if(!p||!live(s,who))return [];

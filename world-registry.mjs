@@ -35,7 +35,7 @@ import {registerCircleContests} from './academy-circle-contests.mjs';
 import {registerSponsorships} from './academy-sponsorship.mjs';
 import {registerArenaMatches} from './academy-arena.mjs';
 import {registerEvents} from './world-events.mjs';
-import {registerJustice,sharedJusticeKinds,judicialNotice} from './justice.mjs';
+import {registerJustice,sharedJusticeKinds,judicialNotice,validJudicialSighting} from './justice.mjs';
 import {registerGoods,applyRecipeBatch} from './goods.mjs';
 import {masteryPoints} from './martial-mastery.mjs';
 import {skillDegree,validateCredential,hasCredential,validLanguageRequirement,languageReady} from './professions.mjs';
@@ -101,11 +101,12 @@ export function validateRegistry(s){
   if(!id(k)||!only(e,['kind','name','summary','links','revision'])||!id(e.kind)||!text(e.name)||!text(e.summary)||!uint(e.revision)||e.revision>s.revision||!Array.isArray(e.links)||!e.links.every(l=>linkExists(s,l))||new Set(e.links.map(l=>JSON.stringify([l.kind,l.id]))).size!==e.links.length)throw Error('invalid world entity');
  }
  for(const [k,f] of Object.entries(w.facts)){
-  if(!factId(k)||!only(f,['entityId','text','kind','discovery','revision','skillAttainment','epithet','nativeAchievement','audienceReputation','judicialNotice'])||!id(f.entityId)||!own(w.entities,f.entityId)||!text(f.text)||!['fact','rumour','belief'].includes(f.kind)||!['narrative','resolved'].includes(f.discovery)||!uint(f.revision)||f.revision>s.revision)throw Error('invalid world fact');
+  if(!factId(k)||!only(f,['entityId','text','kind','discovery','revision','skillAttainment','epithet','nativeAchievement','audienceReputation','judicialNotice','judicialSighting'])||!id(f.entityId)||!own(w.entities,f.entityId)||!text(f.text)||!['fact','rumour','belief'].includes(f.kind)||!['narrative','resolved'].includes(f.discovery)||!uint(f.revision)||f.revision>s.revision)throw Error('invalid world fact');
   if(own(f,'audienceReputation')){
    const x=f.audienceReputation;
    if(!only(x,['actor','audience','attitude'])||!id(x.actor)||!own(s.actors,x.actor)||!id(x.audience)||!own(w.entities,x.audience)||!own(attitudes,x.attitude)||!w.entities[f.entityId].links.some(l=>l.kind==='actor'&&l.id===x.actor)||f.discovery!=='narrative'||own(f,'skillAttainment')||own(f,'epithet')||own(f,'nativeAchievement')||own(f,'judicialNotice'))throw Error('invalid audience reputation');
   }
+  if(own(f,'judicialSighting')&&(!validJudicialSighting(s,f)||['skillAttainment','epithet','nativeAchievement','audienceReputation','judicialNotice'].some(k=>own(f,k))))throw Error('invalid judicial sighting');
   if(own(f,'judicialNotice')){
    if(!judicialNotice(s,f)||f.kind!=='fact'||f.discovery!=='narrative'||own(f,'skillAttainment')||own(f,'epithet')||own(f,'nativeAchievement')||own(f,'audienceReputation'))throw Error('invalid judicial notice');
   }
