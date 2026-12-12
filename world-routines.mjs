@@ -1,5 +1,5 @@
 import {validNaturalRequirement} from './species.mjs';
-import {willingIllicitService} from './institutional-contracts.mjs';
+import {willingIllicitService} from './illicit-service.mjs';
 import {prepareGateTravel} from './dimensional-infrastructure.mjs';
 import {estateIntents} from './lifecycle.mjs';
 import {politicalIntents,politicalOpportunityAllowed,prepareTreatyAccess} from './politics.mjs';

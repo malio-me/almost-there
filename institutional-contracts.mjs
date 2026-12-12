@@ -1,3 +1,4 @@
+import {willingIllicitService} from './illicit-service.mjs';
 import {createHash} from 'node:crypto';
 import {recognised} from './institutional-recognition.mjs';
 import {deceased} from './lifecycle.mjs';
@@ -38,11 +39,6 @@ export function validContractTarget(s,p,t){
 // an actual locally unlawful action can fulfil its agreed service.
 function illicitTarget(s,targetId,t){
  return s.justiceActions?.[targetId]?.kind==='offense'&&!!t.goods?.theft;
-}
-export function willingIllicitService(s,a,targetId,t){
- if(!illicitTarget(s,targetId,t)||s.actors[t.goods.theft.actor]!==a||!a.agency)return false;
- const p=a.agency.personality,law=s.justiceLaws?.[s.justiceActions[targetId].law];
- return p.ambition>=p.compassion+Math.floor(p.caution*(law&&a.knowledge.includes(law.fact)?1:0.5));
 }
 function status(s,c){return c.claim?'paid':c.finish?'completed':s.time>=c.closesAt?'expired':s.time<c.opensAt?'scheduled':'open';}
 function activeEntry(s,c,org){return c.entries[org]&&own(c.enrolled,org)&&!c.finish&&s.time>=c.opensAt&&s.time<c.closesAt;}

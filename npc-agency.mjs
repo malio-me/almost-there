@@ -15,7 +15,7 @@ import {divineIntents} from './divine-identity.mjs';
 import {estateIntents} from './lifecycle.mjs';
 import {politicalIntents,politicalGoalAdjustment,politicalOpportunityAllowed} from './politics.mjs';
 import {justiceGoals} from './justice.mjs';
-import {audienceImpression} from './world-registry.mjs';
+import {audienceImpression} from './audience-reputation.mjs';
 import {hasCredential,prepareMentorshipDialogue,mentorshipGoals,validLanguageRequirement,languageReady} from './professions.mjs';
 import {validateStewardship,civilianGoals} from './civilian-economy.mjs';
 import {validateLivelihood,livelihoodGoals} from './npc-livelihood.mjs';
