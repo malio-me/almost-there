@@ -58,3 +58,16 @@ test('NPC can independently seek consent and provide care without spending oppor
  for(let i=0;i<2;i++){const r=turn(s);assert.equal(r.result.npcAction.targetId,'water',JSON.stringify(r.result));assert.equal(r.result.npcAction.intent,'buy');assert.equal(r.state.actors.b.location,'yard');s=r.state;}
  assert.equal(s.economy.balances.b,1);assert.equal(s.goods.stocks.b.water,2);const r=turn(s);assert.equal(r.result.npcAction.targetId,'expedition',JSON.stringify(r.result));assert.equal(r.state.actors.b.location,'town');assert.equal(r.state.goods.stocks.b.water,undefined);assert.equal(r.state.actors.b.agency.goals[0].done,true);assert.equal(r.state.economy.balances.shop,2);validate(r.state);
  });
+
+test('DA-05 remote objective provisions an intermediate expedition leg, then performs the actual work',()=>{
+ let s=setup();s.world={gm:'gm',entities:{route:{kind:'site',name:'Route',summary:'Known wilderness route',links:[],revision:0},shop:{kind:'business',name:'Shop',summary:'Finite water',links:[],revision:0}},facts:{'fact-route':{entityId:'route',kind:'fact',discovery:'narrative',text:'Known route',revision:0}}};s.actors.b.knowledge.push('fact-route');s.goods={items:{water:{name:'Water',kind:'food'}},recipes:{},stocks:{b:{},shop:{water:3}}};s.economy={balances:{a:0,b:3,shop:0},professions:{}};
+ route(s,'expedition','yard','bridge',{knowledge:'fact-route',journey:{supplies:{water:2}}});route(s,'second','bridge','town');target(s,'work','town');target(s,'water','yard',{goods:{kind:'buy',vendor:'shop',item:'water',quantity:1,price:1,cost:0,seconds:2,dc:0,uses:3}});s.actors.b.agency.goals=[goal('job','work',{priority:80,motive:'duty'})];validate(s);
+ for(const expected of ['water','water','expedition','second','work']){const r=turn(s);assert.equal(r.result.npcAction?.targetId,expected,JSON.stringify(r.result));s=r.state;}
+ assert.equal(s.actors.b.location,'town');assert.equal(s.actors.b.agency.goals[0].done,true);assert.equal(s.economy.balances.b,1);assert.equal(s.goods.stocks.b.water,undefined);validate(s);
+});
+test('DA-06 weather-aware NPC path choice uses actual leg duration',()=>{
+ const s=setup();s.world={gm:'gm',entities:{route:{kind:'site',name:'Route',summary:'Known wilderness route',links:[],revision:0}},facts:{'fact-route':{entityId:'route',kind:'fact',discovery:'narrative',text:'Known route',revision:0}}};s.actors.b.knowledge.push('fact-route');s.goods={items:{water:{name:'Water',kind:'food'}},recipes:{},stocks:{b:{water:2}}};
+ route(s,'expedition','yard','town',{seconds:4,knowledge:'fact-route',journey:{supplies:{water:1},weather:[{from:0,until:10,condition:'Rain',visibility:'poor',durationPercent:200,extraExposure:0,closed:false}]}});route(s,'ordinary','yard','town',{seconds:6});target(s,'work','town');s.actors.b.agency.goals=[goal('job','work',{priority:80,motive:'duty'})];validate(s);
+ const wet=turn(s);assert.equal(wet.result.npcAction.targetId,'ordinary');assert.equal(wet.state.goods.stocks.b.water,2);
+ const clear=structuredClone(s);clear.time=10;const dry=turn(clear);assert.equal(dry.result.npcAction.targetId,'expedition');assert.equal(dry.state.goods.stocks.b.water,1);assert.equal(dry.result.elapsed,4);
+});

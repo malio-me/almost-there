@@ -44,10 +44,14 @@ import {prepareTravel,prepareManifestedTravel,validNaturalPassage,validRouteComp
 export {prepareTravel};
 // Reverse shortest-time distances over known, presently affordable routes.
 // Every executed leg is independently checked again; no speculative movement.
-export function routeToward(s,a,destination){
+export function routeToward(s,a,destination,{provisionPreview=false}={}){
  if(a.location===destination)return [];
- const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a);const routes=Object.entries(s.targets).filter(([,t])=>t.travel&&(!t.treatyAccess||actorId&&!prepareTreatyAccess(s,t,actorId)?.reason)&&(!t.beastUtility||t.beastUtility.actor===actorId)&&(!t.wildlifeInstinct||t.wildlifeInstinct.actor===actorId)&&t.travel.cost<=a.mana&&!prepareManifestedTravel(a,t,s).reason&&(!t.dimensionalGateAccess||actorId&&a.location===t.location&&!prepareGateTravel(s,actorId,t)?.reason));
- const durations=new Map(routes.map(([,t])=>[t,t.travel.journey?prepareManifestedTravel(a,t,s).action.seconds:t.travel.seconds]));
+ const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a),durations=new Map();
+ const routes=Object.entries(s.targets).filter(([,t])=>{
+  if(!t.travel||provisionPreview&&t.secret||t.treatyAccess&&(!actorId||prepareTreatyAccess(s,t,actorId)?.reason)||t.beastUtility&&t.beastUtility.actor!==actorId||t.wildlifeInstinct&&t.wildlifeInstinct.actor!==actorId||t.travel.cost>a.mana||t.dimensionalGateAccess&&(!actorId||a.location!==t.location||prepareGateTravel(s,actorId,t)?.reason))return false;
+  const p=prepareManifestedTravel(a,t,s,{provisionPreview});if(p.reason)return false;
+  durations.set(t,p.action.seconds);return true;
+ });
  const duration=t=>durations.get(t);
  const dist=new Map([[destination,0]]);
  for(let i=0;i<routes.length;i++){

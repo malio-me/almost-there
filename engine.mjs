@@ -5443,7 +5443,7 @@ function selectNpc(s,q,principal,eligible=()=>true,contactAwareness){
    growth.targets[id]=t;growth.choices.push(goal);
   }
  }
- const goals=[...rankedGoals(s,q.actorId,awareness),...(!tactical&&!strategic?journeyProvisionGoals(s,q.actorId):[]),...patronageGoals(s,q.actorId),...seaContinuityGoals(s,q.actorId),...estateGoals(s,q.actorId),...recruitmentGoals(s,q.actorId),...institutionalDutyGoals(s,q.actorId),...houseSuccessionGoals(s,q.actorId),...recognitionGoals(s,q.actorId),...institutionalContractGoals(s,q.actorId),...freightGoals(s,q.actorId),...growth.choices].map(goal=>({goal,score:goalScore(s,q.actorId,goal)})).sort((x,y)=>y.score-x.score||(x.goal.id<y.goal.id?-1:x.goal.id>y.goal.id?1:0));
+ const goals=[...rankedGoals(s,q.actorId,awareness),...(!tactical&&!strategic?journeyProvisionGoals(s,q.actorId,routeToward):[]),...patronageGoals(s,q.actorId),...seaContinuityGoals(s,q.actorId),...estateGoals(s,q.actorId),...recruitmentGoals(s,q.actorId),...institutionalDutyGoals(s,q.actorId),...houseSuccessionGoals(s,q.actorId),...recognitionGoals(s,q.actorId),...institutionalContractGoals(s,q.actorId),...freightGoals(s,q.actorId),...growth.choices].map(goal=>({goal,score:goalScore(s,q.actorId,goal)})).sort((x,y)=>y.score-x.score||(x.goal.id<y.goal.id?-1:x.goal.id>y.goal.id?1:0));
  for(const {goal,score} of goals){
   // Optional growth must be worthwhile compared with doing nothing; no individual trait is a gate.
   if(goal.motive==='growth'&&['research','native-development'].includes(goal.source)&&score<=0)continue;

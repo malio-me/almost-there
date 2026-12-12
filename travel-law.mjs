@@ -80,7 +80,7 @@ export function applyJourney(s,actorId,journey){
  const health=journey.exposure?applyPhysical(s.actors[actorId],{onSuccess:{damage:journey.exposure}},true):null;
  return {supplies,...(journey.weather?{weather:journey.weather}:{}),...(journey.fatigue?{fatigue:journey.fatigue}:{}),...(journey.shelter?{shelter:journey.shelter,sheltered:journey.sheltered}:{}),...(health?{health}:{})};
 }
-export function prepareTravel(a,t,s){
+export function prepareTravel(a,t,s,{provisionPreview=false}={}){
  const r=t.travel;if(!r)return {reason:'unsupported'};
  if(r.knowledge&&!a.knowledge.includes(r.knowledge))return {reason:'route-unknown'};
  if(r.requiresCompletion!==undefined&&(!validRouteCompletion(s,t)||s.targets[r.requiresCompletion].progress<1))return {reason:'route-obstructed'};
@@ -90,7 +90,7 @@ export function prepareTravel(a,t,s){
  if(r.natural?.length&&!naturalAccess(a.living,r.natural,s))return {reason:'racial-capability'};
  if(a.living?.health.hp===0||r.requires?.length&&(!a.living||a.living.health.injuries.some(i=>i.blocks?.some(k=>r.requires.includes(k)))))return {reason:'physical-capability'};
  const journey=r.journey?journeyQuote(s,a,t):null;
- if(journey){if(!a.living?.health.hp)return {reason:'physical-capability'};if(journey.weather?.closed)return {reason:'weather-closed'};if(journey.seconds===null)return {reason:'overflow'};if(Object.keys(journey.missing).length)return {reason:'journey-supplies'};if(journey.exposure>=a.living.health.hp)return {reason:'journey-exposure'};if(journey.fatigue>(a.living.health.stamina??0))return {reason:'stamina'};}
+ if(journey){if(!a.living?.health.hp)return {reason:'physical-capability'};if(journey.weather?.closed)return {reason:'weather-closed'};if(journey.seconds===null)return {reason:'overflow'};if(!provisionPreview&&Object.keys(journey.missing).length)return {reason:'journey-supplies'};if(journey.exposure>=a.living.health.hp)return {reason:'journey-exposure'};if(journey.fatigue>(a.living.health.stamina??0))return {reason:'stamina'};}
  return {to:r.to,action:{cost:r.cost,seconds:journey?.seconds??r.seconds,dc:0},...(journey?{journey}:{})};
 }
 
@@ -98,16 +98,23 @@ export function prepareTravel(a,t,s){
 // Existing explicit NPC objectives create local purchase candidates only
 // for disclosed expedition legs. No hidden remote stock inspection and
 // no automatic provisioning for actors without such a goal.
-export function journeyProvisionGoals(s,actorId){
+export function journeyProvisionGoals(s,actorId,routeToward){
  const a=s.actors[actorId],stock=s.goods?.stocks?.[actorId],coins=s.economy?.balances?.[actorId];
  if(!a?.agency||a.wildlife||!stock||!Number.isSafeInteger(coins)||!a.living?.health.hp)return [];
  const goals=a.agency.goals.filter(g=>!g.done&&(g.nextAt??0)<=s.time&&(!g.requiresKnowledge||a.knowledge.includes(g.requiresKnowledge)));
  if(!goals.length)return [];
+ // Find a known local expedition on the first leg of an explicit goal's
+ // actual route, including a journey to an intermediate settlement. This
+ // preview may overlook missing consumables only; it cannot execute movement.
+ const localJourneys=Object.entries(s.targets).filter(([,t])=>t.location===a.location&&t.travel?.journey&&!t.secret&&a.knowledge.includes(t.travel.knowledge));
+ if(!localJourneys.length)return [];
  const wanted={};
  for(const g of goals){
   const target=s.targets[g.targetId],destination=target?.location;
-  for(const [key,t] of Object.entries(s.targets)){
-   const r=t.travel;if(!r?.journey||t.secret||!a.knowledge.includes(r.knowledge)||!(g.intent==='move'&&key===g.targetId||t.location===a.location&&r.to===destination))continue;
+  if(!target||target.secret)continue;
+  const first=destination!==a.location&&routeToward?routeToward(s,a,destination,{provisionPreview:true})[0]:null;
+  for(const [key,t] of localJourneys){
+   const r=t.travel;if(!(g.intent==='move'&&key===g.targetId||key===first||!routeToward&&r.to===destination))continue;
    for(const [item,n] of Object.entries(r.journey.supplies))wanted[item]=Math.max(wanted[item]??0,n);
    // An explicitly known return leg matters where the destination has no
    // disclosed local supply offer. Keep both legs' consumables in hand.
@@ -126,14 +133,14 @@ export function journeyProvisionGoals(s,actorId){
 }
 // Ordinary movement remains authoritative. Only the particular temporary
 // granted function may substitute for the missing anatomical function.
-export function prepareManifestedTravel(a,t,s){
- const ordinary=prepareTravel(a,t,s);
+export function prepareManifestedTravel(a,t,s,options){
+ const ordinary=prepareTravel(a,t,s,options);
  if(!['racial-capability','route-obstructed'].includes(ordinary.reason)||!s)return ordinary;
  const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a),form=actorId&&prepareSacredTraversal(s,actorId,t);
  if(!form)return ordinary;
  const {requiresCompletion,...unblocked}=t.travel;
  if(form.capability==='bridge'&&!validRouteCompletion(s,t))return ordinary;
- const route=prepareTravel(a,{...t,travel:form.capability==='bridge'?unblocked:{...t.travel,natural:t.travel.natural.filter(k=>k!==form.capability)}},s);
+ const route=prepareTravel(a,{...t,travel:form.capability==='bridge'?unblocked:{...t.travel,natural:t.travel.natural.filter(k=>k!==form.capability)}},s,options);
  return route.reason?route:{...route,sacredTraversal:form};
 }
 // Known alternative physical passages use the ordinary movement planner.
