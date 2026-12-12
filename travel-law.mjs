@@ -1,3 +1,5 @@
+import {applyRecipeBatch} from './goods.mjs';
+import {applyPhysical} from './physical-health.mjs';
 import {naturalAccess} from './species.mjs';
 import {prepareSacredTraversal} from './mysticism-middle.mjs';
 import {canCrossRift} from './rift-window.mjs';
@@ -21,6 +23,37 @@ export function validRouteCompletion(s,t){
  const r=t.travel,source=s?.targets?.[r?.requiresCompletion],c=source?.context;
  return typeof r?.requiresCompletion==='string'&&!!c&&[t.location,r.to].includes(source.location)&&!r.rift&&!r.natural&&!t.dimensionalGateAccess&&!t.secret&&!source.secret&&!c.sharedSurvey&&!c.sharedJustice&&!c.research&&!c.publicNotice&&Object.keys(source).every(k=>['location','progress','context','physical','opportunity','affiliation'].includes(k));
 }
+// Opt-in expedition leg. Supplies belong to the traveller's ordinary stock;
+// shelter is retained equipment, and exposure uses the existing health owner.
+export function validJourney(s,t){
+ const r=t.travel,j=r.journey,own=(o,k)=>!!o&&Object.hasOwn(o,k);
+ const count=n=>Number.isSafeInteger(n)&&n>0&&n<=1000;
+ return !!j&&typeof j==='object'&&!Array.isArray(j)&&Object.keys(j).every(k=>['supplies','shelter','exposure'].includes(k))&&
+  !r.rift&&!r.natural&&!t.dimensionalGateAccess&&!t.beastUtility&&!t.wildlifeInstinct&&typeof r.knowledge==='string'&&s.world?.facts[r.knowledge]?.kind==='fact'&&
+  !!j.supplies&&typeof j.supplies==='object'&&!Array.isArray(j.supplies)&&Object.keys(j.supplies).length>0&&Object.keys(j.supplies).length<=8&&Object.entries(j.supplies).every(([k,n])=>own(s.goods?.items,k)&&count(n)&&['food','material'].includes(s.goods.items[k].kind))&&
+  (j.shelter===undefined?j.exposure===undefined:own(s.goods?.items,j.shelter)&&s.goods.items[j.shelter].kind==='tool'&&!own(j.supplies,j.shelter)&&count(j.exposure));
+}
+function journeyQuote(s,a,t){
+ const j=t.travel.journey;if(!j)return null;
+ const id=Object.keys(s.actors).find(k=>s.actors[k]===a),stock=s.goods?.stocks[id]??{};
+ const missing=Object.fromEntries(Object.entries(j.supplies).flatMap(([k,n])=>(stock[k]??0)<n?[[k,n-(stock[k]??0)]]:[]));
+ const sheltered=!j.shelter||(stock[j.shelter]??0)>0;
+ return {supplies:{...j.supplies},missing,...(j.shelter?{shelter:j.shelter,sheltered,exposure:sheltered?0:j.exposure}:{exposure:0})};
+}
+export function journeyOptions(s,actorId){
+ const a=s.actors[actorId];if(!a?.living?.health.hp)return [];
+ return Object.entries(s.targets).flatMap(([targetId,t])=>{
+  const r=t.travel;if(!r?.journey||t.secret||t.location!==a.location||!a.knowledge.includes(r.knowledge))return [];
+  const quote=journeyQuote(s,a,t),plan=prepareTravel(a,t,s);
+  return [{targetId,to:r.to,seconds:r.seconds,...quote,available:!plan.reason,...(plan.reason?{reason:plan.reason}:{})}];
+ });
+}
+export function applyJourney(s,actorId,journey){
+ const delta=Object.fromEntries(Object.entries(journey.supplies).map(([k,n])=>[k,-n]));
+ const supplies=applyRecipeBatch(s,actorId,{success:delta},true);
+ const health=journey.exposure?applyPhysical(s.actors[actorId],{onSuccess:{damage:journey.exposure}},true):null;
+ return {supplies,...(journey.shelter?{shelter:journey.shelter,sheltered:journey.sheltered}:{}),...(health?{health}:{})};
+}
 export function prepareTravel(a,t,s){
  const r=t.travel;if(!r)return {reason:'unsupported'};
  if(r.knowledge&&!a.knowledge.includes(r.knowledge))return {reason:'route-unknown'};
@@ -30,7 +63,9 @@ export function prepareTravel(a,t,s){
  if(s&&!r.rift&&!t.dimensionalGateAccess&&!r.natural?.includes('flight')&&[t.location,r.to].some(loc=>terrainCondition(s,regionAt(s,loc))===0))return {reason:'terrain-collapsed'};
  if(r.natural?.length&&!naturalAccess(a.living,r.natural,s))return {reason:'racial-capability'};
  if(a.living?.health.hp===0||r.requires?.length&&(!a.living||a.living.health.injuries.some(i=>i.blocks?.some(k=>r.requires.includes(k)))))return {reason:'physical-capability'};
- return {to:r.to,action:{cost:r.cost,seconds:r.seconds,dc:0}};
+ const journey=r.journey?journeyQuote(s,a,t):null;
+ if(journey){if(!a.living?.health.hp)return {reason:'physical-capability'};if(Object.keys(journey.missing).length)return {reason:'journey-supplies'};if(journey.exposure>=a.living.health.hp)return {reason:'journey-exposure'};}
+ return {to:r.to,action:{cost:r.cost,seconds:r.seconds,dc:0},...(journey?{journey}:{})};
 }
 
 

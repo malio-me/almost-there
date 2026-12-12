@@ -31,6 +31,10 @@ export function regionalMarketBatch(h){
   b.targets['read-'+x.id]={location,progress:0,social:{npc:actor,kind:'request-knowledge',topic:info,seconds:300}};
   for(const region of [x.from,x.to])b.targets['notice-'+x.id+'-'+region]={location:region+'-capital',progress:0,context:{publicNotice:true,description:'Read the posted '+x.name+' trade quotation',dc:1,cost:0,seconds:60,uses:1,requiresKnowledge:[],successFacts:[info]}};
  }
+ // Ordinary expedition supplies are actual finite inventory, available separately from trade cargo.
+ for(const [item,name,kind,price,quantity] of [['trail-rations','Trail rations','food',1,40],['drinking-water','Sealed drinking water','food',1,40],['field-shelter','Field shelter roll','tool',5,8]]){
+  b.items[item]={name,kind};for(const region of Object.keys(markets)){const vendor='market-'+region;b.stocks[vendor][item]=quantity;b.targets['buy-'+region+'-'+item]={location:region+'-capital',progress:0,goods:{kind:'buy',cost:0,seconds:60,dc:0,uses:quantity,vendor,item,quantity:1,price}};}
+ }
  // Explicit authored price tiers, not universal grade multipliers. Ordinary
  // food and wages retain their original small-unit benchmark.
  for(const [item,name,kind,price,stock,region] of [['iron-training-weights','Iron training weights','tool',30,6,'valedorn'],['smith-tool-set','Smith tool set','tool',120,4,'dravaryn'],['surveyors-field-kit','Surveyor field kit','tool',80,4,'lythria'],['fine-steel-sword','Fine steel sword','weapon',250,3,'dravaryn'],['aether-crystal-lot','Refined aether crystal lot','material',1200,2,'asteria'],['exceptional-aether-crystal','Exceptional aether crystal','material',15000,1,'asteria']]){

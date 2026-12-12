@@ -1069,3 +1069,10 @@ test('copper genesis separates ordinary purchasing power from institutional capi
  assert.equal(act('apprentice','study-hydraulic-terminology').success,true);assert.equal(view(s,'a','player').researchOptions.find(x=>x.targetId===target).languageReady,true);
  const before=s.time;assert.equal(act('attempt',target).success,true);assert.equal(s.time,before+600);assert.ok(s.actors.a.knowledge.includes(fact));assert.equal(act('attempt',target).reason,'already-researched');validate(s);
  });
+
+ test('DA-05 opening expedition supplies are available through actual market purchases',()=>{
+ let s=start();const act=(intent,targetId)=>{const q=req(s,intent,targetId),r=resolve(s,q,'player');assert.equal(r.result.status,'committed',JSON.stringify(r.result));s=r.state;return r.result;};
+ for(const item of ['trail-rations','drinking-water'])for(let i=0;i<2;i++)act('buy','buy-valedorn-'+item);
+ act('buy','buy-valedorn-field-shelter');act('move','road-valedorn-ruin');act('attempt','notice-highmere-survey-route');
+ assert.equal(view(s,'a','player').journeyOptions[0].available,true);const r=act('move','highmere-survey-out');assert.equal(r.movement.journey.sheltered,true);assert.equal(s.actors.a.location,'highmere-survey-camp');assert.equal(s.goods.stocks.a['trail-rations'],undefined);assert.equal(view(s,'a','player').journeyOptions[0].available,false);validate(s);
+ });

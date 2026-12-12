@@ -14,7 +14,7 @@ const intents=()=>['attempt','practice','demonstrate','awaken','rest','treat','i
 export function validateWorldTarget(t,s){
  if(Object.hasOwn(t,'travel')){
   const r=t.travel;
-  if(!rec(r)||!id(r.to)||r.to===t.location||!uint(r.cost)||!uint(r.seconds)||!r.seconds||r.concealed!==undefined&&typeof r.concealed!=='boolean'||r.requiresCompletion!==undefined&&(!id(r.requiresCompletion)||!validRouteCompletion(s,t))||r.knowledge!==undefined&&!label(r.knowledge)||r.rift!==undefined&&(!id(r.rift)||!validNaturalPassage(s,t))||r.requires!==undefined&&!tags(r.requires)||r.natural!==undefined&&(!tags(r.natural)||!r.natural.length||!r.natural.every(validNaturalRequirement))||['physical','healthCare','nativePractice','nativeChallenge','social','opportunity','profession','goods','organisation','political'].some(k=>Object.hasOwn(t,k)))throw Error('invalid travel route');
+  if(!rec(r)||!id(r.to)||r.to===t.location||!uint(r.cost)||!uint(r.seconds)||!r.seconds||r.concealed!==undefined&&typeof r.concealed!=='boolean'||r.journey!==undefined&&!validJourney(s,t)||r.requiresCompletion!==undefined&&(!id(r.requiresCompletion)||!validRouteCompletion(s,t))||r.knowledge!==undefined&&!label(r.knowledge)||r.rift!==undefined&&(!id(r.rift)||!validNaturalPassage(s,t))||r.requires!==undefined&&!tags(r.requires)||r.natural!==undefined&&(!tags(r.natural)||!r.natural.length||!r.natural.every(validNaturalRequirement))||['physical','healthCare','nativePractice','nativeChallenge','social','opportunity','profession','goods','organisation','political'].some(k=>Object.hasOwn(t,k)))throw Error('invalid travel route');
  }
  if(Object.hasOwn(t,'opportunity')){
   const o=t.opportunity;
@@ -40,7 +40,7 @@ function unlawfulOpportunityAllowed(s,a,id,t){
  return s.actors[t.goods.theft.actor]===a&&p.ambition>=p.compassion+Math.floor(p.caution*(known?1:0.5));
 }
 export function opportunityGoals(s,a){return Object.entries(s.targets).filter(([id,t])=>opportunityAvailable(s,a,t)&&politicalOpportunityAllowed(s,a,t)&&unlawfulOpportunityAllowed(s,a,id,t)&&!a.agency.goals.some(g=>g.targetId===id&&g.intent===t.opportunity.intent)).map(([targetId,t])=>({id:targetId,source:'opportunity',targetId,intent:t.opportunity.intent,motive:t.opportunity.motive,priority:t.opportunity.priority,repeat:true,done:false}));}
-import {prepareTravel,prepareManifestedTravel,validNaturalPassage,validRouteCompletion} from './travel-law.mjs';
+import {prepareTravel,prepareManifestedTravel,validNaturalPassage,validRouteCompletion,validJourney} from './travel-law.mjs';
 export {prepareTravel};
 // Reverse shortest-time distances over known, presently affordable routes.
 // Every executed leg is independently checked again; no speculative movement.

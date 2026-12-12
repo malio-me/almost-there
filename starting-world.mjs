@@ -512,6 +512,12 @@ function buildFoundation({campaignId,playerName,region,playerAge,seed=123456789,
  s=register(s,genesisTraining({batch,entity,link}),'genesis-training');
  for(const [i,b] of genesisAdvancedTraining(s).entries())s=register(s,b,'genesis-advanced-'+i);
  s=register(s,regionalMarketBatch({batch,entity,link,fact,person,career}),'regional-markets');
+ const expedition=batch(),camp='highmere-survey-camp',origin='valedorn-ruin',notice='fact-highmere-survey-route';
+ expedition.entities[camp]=entity('site','Highmere Survey Camp','An exposed survey site beyond the old ruins, reached by a full day on foot.',[link('entity',origin)]);
+ expedition.facts[notice]=fact(origin,'The remote survey camp requires two trail rations and two sealed waters per leg. A field shelter prevents exposure damage. Carry supplies for the return journey as well.');
+ expedition.targets['notice-highmere-survey-route']={location:origin,progress:0,context:{publicNotice:true,description:'Inspect the remote survey route notice',dc:1,cost:0,seconds:60,uses:1,requiresKnowledge:[],successFacts:[notice]}};
+ for(const [id,from,to] of [['highmere-survey-out',origin,camp],['highmere-survey-back',camp,origin]])expedition.targets[id]={location:from,progress:0,travel:{to,cost:0,seconds:86400,requires:['walk'],knowledge:notice,journey:{supplies:{'trail-rations':2,'drinking-water':2},shelter:'field-shelter',exposure:6}}};
+ s=register(s,expedition,'survey-expedition');
  const helpers=worldHelpers();
  const relief=stonepineServiceBatch(helpers);s=register(s,relief.inputs,'ironwatch-relief-district');
  for(const actorId of relief.actors){
