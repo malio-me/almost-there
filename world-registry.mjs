@@ -33,7 +33,7 @@ import {registerCircleContests} from './academy-circle-contests.mjs';
 import {registerSponsorships} from './academy-sponsorship.mjs';
 import {registerArenaMatches} from './academy-arena.mjs';
 import {registerEvents} from './world-events.mjs';
-import {registerJustice,sharedJusticeKinds} from './justice.mjs';
+import {registerJustice,sharedJusticeKinds,judicialNotice} from './justice.mjs';
 import {registerGoods,applyRecipeBatch} from './goods.mjs';
 import {masteryPoints} from './martial-mastery.mjs';
 import {skillDegree,validateCredential,hasCredential,validLanguageRequirement,languageReady} from './professions.mjs';
@@ -90,6 +90,31 @@ export function skillRecognitionView(s,actorId){
  }
  return {...(attainments.length?{skillAttainments:attainments}:{}),...(epithets.length?{skillEpithets:epithets}:{})};
 }
+// Disclosed contextual opinion, not a universal actor score.
+const attitudes={esteemed:20,trusted:12,neutral:0,disputed:0,distrusted:-20,feared:-12};
+function knownReputation(s,observer,subject){
+ const latest=new Map();
+ for(const k of s.actors[observer]?.knowledge??[]){
+  const f=s.world?.facts[k],x=f?.audienceReputation;
+  if(!x||subject!==undefined&&x.actor!==subject)continue;
+  const key=x.actor+'|'+x.audience,prior=latest.get(key);
+  if(!prior||f.revision>prior.revision||f.revision===prior.revision&&k>prior.fact)latest.set(key,{fact:k,...x,kind:f.kind,revision:f.revision,text:f.text});
+ }
+ return [...latest.values()];
+}
+export function audienceReputationView(s,a){
+ const rows=knownReputation(s,a).map(x=>({...x,audienceName:s.world.entities[x.audience].name,subject:s.actors[x.actor].living?.name??x.actor}));
+ return rows.length?{audienceReputation:rows}:{};
+}
+export function audienceImpression(s,observer,subject){
+ const a=s.actors[observer];if(!a?.agency||a.wildlife)return 0;
+ let score=0;
+ for(const x of knownReputation(s,observer,subject)){
+  if(!own(s.organisations?.[x.audience]?.members,observer)&&a.location!==x.audience)continue;
+  const weight=attitudes[x.attitude];score+=x.kind==='rumour'?Math.trunc(weight/2):weight;
+ }
+ return Math.max(-20,Math.min(20,score));
+}
 export function validateRegistry(s){
  validateSupremeBirths(s);validateInheritance(s);validatePresentations(s);
  if(!own(s,'world')){if(Object.values(s.targets).some(t=>own(t,'context')))throw Error('context requires GM world');return;}
@@ -99,7 +124,14 @@ export function validateRegistry(s){
   if(!id(k)||!only(e,['kind','name','summary','links','revision'])||!id(e.kind)||!text(e.name)||!text(e.summary)||!uint(e.revision)||e.revision>s.revision||!Array.isArray(e.links)||!e.links.every(l=>linkExists(s,l))||new Set(e.links.map(l=>JSON.stringify([l.kind,l.id]))).size!==e.links.length)throw Error('invalid world entity');
  }
  for(const [k,f] of Object.entries(w.facts)){
-  if(!factId(k)||!only(f,['entityId','text','kind','discovery','revision','skillAttainment','epithet','nativeAchievement'])||!id(f.entityId)||!own(w.entities,f.entityId)||!text(f.text)||!['fact','rumour','belief'].includes(f.kind)||!['narrative','resolved'].includes(f.discovery)||!uint(f.revision)||f.revision>s.revision)throw Error('invalid world fact');
+  if(!factId(k)||!only(f,['entityId','text','kind','discovery','revision','skillAttainment','epithet','nativeAchievement','audienceReputation','judicialNotice'])||!id(f.entityId)||!own(w.entities,f.entityId)||!text(f.text)||!['fact','rumour','belief'].includes(f.kind)||!['narrative','resolved'].includes(f.discovery)||!uint(f.revision)||f.revision>s.revision)throw Error('invalid world fact');
+  if(own(f,'audienceReputation')){
+   const x=f.audienceReputation;
+   if(!only(x,['actor','audience','attitude'])||!id(x.actor)||!own(s.actors,x.actor)||!id(x.audience)||!own(w.entities,x.audience)||!own(attitudes,x.attitude)||!w.entities[f.entityId].links.some(l=>l.kind==='actor'&&l.id===x.actor)||f.discovery!=='narrative'||own(f,'skillAttainment')||own(f,'epithet')||own(f,'nativeAchievement')||own(f,'judicialNotice'))throw Error('invalid audience reputation');
+  }
+  if(own(f,'judicialNotice')){
+   if(!judicialNotice(s,f)||f.kind!=='fact'||f.discovery!=='narrative'||own(f,'skillAttainment')||own(f,'epithet')||own(f,'nativeAchievement')||own(f,'audienceReputation'))throw Error('invalid judicial notice');
+  }
   if(own(f,'skillAttainment')||own(f,'epithet'))validateSkillFact(s,k,f);
   if(own(f,'nativeAchievement')){
    const x=nativeAchievement(s,f);

@@ -221,9 +221,18 @@ export function applyJustice(s,q,result){
  }
  return {kind:a.kind,caseId:key,status:c.status,...(l.custody&&['adjudicate','grant-relief','deny-relief'].includes(a.kind)?{custodySeconds:custodyDue(l,c)}:{}),...(l.review?.custodySeconds!==undefined&&['grant-relief','deny-relief'].includes(a.kind)?{reviewer:who}:{}),...(l.fine>0&&['adjudicate','pay','collect-fine',...reviewKinds].includes(a.kind)?{fine:fineDue(l,c)}:{}),...(a.kind==='adjudicate'&&restitutionRequired(l)?{restitutionRequired:true}:{}),...(own(c,'dueAt')?{dueAt:c.dueAt}:{}),...(a.kind==='collect-fine'?{collector:who,collectedFrom:c.suspect,collectedAt:s.time}:{})};
 }
+// A publicly disclosed judgment is a dated snapshot of an actual court
+// receipt. Reading it does not reveal later proceedings or private leads.
+export function judicialNotice(s,f){
+ const x=f?.judicialNotice;if(!only(x,['receipt'])||!id(x.receipt))return null;
+ const r=s.history?.[x.receipt]?.result,p=r?.justice,c=s.justiceCases?.[p?.caseId],l=c&&s.justiceLaws[caseLaw(s,p.caseId)];
+ if(!r||r.success!==true||!l||!['adjudicate','pardon','grant-relief','deny-relief','pay','collect-fine','admit-custody','return-property'].includes(p.kind)||!int(r.revision,0,f.revision-1)||f.entityId!==l.jurisdiction)return null;
+ return {caseId:p.caseId,law:caseLaw(s,p.caseId),jurisdiction:l.jurisdiction,suspect:c.suspect,status:p.status,procedure:p.kind,revision:r.revision,...(p.fine!==undefined?{fine:p.fine}:{}),...(p.custodySeconds!==undefined?{custodySeconds:p.custodySeconds}:{})};
+}
 export function justiceView(s,who){
  const cases=Object.entries(s.justiceCases??{}).flatMap(([key,c])=>{const l=s.justiceLaws[caseLaw(s,key)],official=officer(s,who,l.jurisdiction,'command')||officer(s,who,l.jurisdiction,'appoint');if(c.suspect!==who&&(!official||c.status==='uninvestigated')&&!(own(c,'appealedAt')&&reviewOfficer(s,who,l)&&s.actors[who].knowledge.includes(l.fact)))return [];return [{id:key,law:caseLaw(s,key),suspect:c.suspect,...(caseVictim(s,key)?{victim:caseVictim(s,key)}:{}),...(s.history?.[c.receipt]?.result?.justice?.attempted?{attempted:true}:{}),status:c.status,...(l.fine>0&&['assessed','appealed','paid'].includes(c.status)?{fine:fineDue(l,c)}:{}),...(restitutionRequired(l)&&['assessed','appealed','paid'].includes(c.status)?{restitutionRequired:!c.restitution}:{}),...(own(c,'relief')?{relief:c.relief}:{}),...(own(c,'dueAt')?{dueAt:c.dueAt,overdue:enforceable(s,l,c)}:{}),...(c.collection?{collected:true}:{}),...(c.restitution?{propertyReturned:true}:{}),...(c.custody?{custodyUntil:c.custody.until,custodyStatus:c.custody.departure?'departed':c.custody.until<=s.time?'served':'confined'}:l.custody&&['assessed','appealed','paid'].includes(c.status)?{custodySeconds:custodyDue(l,c)}:{})}];});
- return cases.length?{justiceCases:cases}:{};
+ const notices=(s.actors[who]?.knowledge??[]).flatMap(fact=>{const x=judicialNotice(s,s.world?.facts[fact]);return x?[{fact,...x}]:[];});
+ return {...(cases.length?{justiceCases:cases}:{}),...(notices.length?{judicialNotices:notices}:{})};
 }
 
 // Shared local court procedures are reusable across disclosed cases under the

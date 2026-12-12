@@ -342,3 +342,15 @@ test('a combined local theft sentence retains a real restitution obligation afte
  assert.equal(s.economy.balances.seller,4);assert.equal(s.economy.balances.court,26);
  assert.equal(prepareJustice(s,returnRequest).reason,'justice-capability');validateJustice(s);
 });
+
+test('DA-09 only disclosed receipt-backed court notices reveal historical decisions, not later case status',()=>{
+ const s=sold();act(s,'inspector','investigate');act(s,'judge','adjudicate');
+ s.revision++;s.world.facts['fact-published-judgment']={entityId:'court',kind:'fact',discovery:'narrative',text:'The court assessed a fine.',revision:s.revision,judicialNotice:{receipt:'adjudicate'}};
+ assert.equal(justiceView(s,'outsider').judicialNotices,undefined);
+ s.actors.outsider.knowledge.push('fact-published-judgment');
+ assert.equal(justiceView(s,'outsider').justiceCases,undefined);assert.equal(justiceView(s,'outsider').judicialNotices[0].status,'assessed');
+ act(s,'seller','pay');assert.equal(justiceView(s,'outsider').judicialNotices[0].status,'assessed');
+ assert.equal(justiceView(s,'seller').justiceCases[0].status,'paid');
+ s.world.facts['fact-private-lead']={entityId:'court',revision:s.revision+1,judicialNotice:{receipt:'investigate'}};s.actors.outsider.knowledge.push('fact-private-lead');
+ assert.equal(justiceView(s,'outsider').judicialNotices.length,1);
+});
