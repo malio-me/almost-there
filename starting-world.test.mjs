@@ -1085,15 +1085,31 @@ test('DA-11 a term may contain separately earned and independently published sub
  const original=s.targets['asteria-research-exam'];
  for(const track of ['theory','application']){
   const qualification='term-'+track;s.economy.professions.scholarship.qualifications.push(qualification);
-  const x=structuredClone(original);x.profession.qualification=qualification;x.profession.assessment={...x.profession.assessment,track};s.targets[qualification]=x;
+  const x=structuredClone(original);x.profession.qualification=qualification;x.profession.assessment={...x.profession.assessment,track,...(track==='theory'?{cohort:{name:'foundation-cohort',joinedFrom:s.organisations['asteria-academy'].members[a].joinedAt,joinedThrough:s.organisations['asteria-academy'].members[a].joinedAt}}:{})};s.targets[qualification]=x;
  }
  s.actors[a].agency.goals=[];assert.ok(academicGoals(s,a).some(g=>g.targetId==='term-theory'));
+ const late=structuredClone(s);late.organisations['asteria-academy'].members[a].joinedAt=late.revision;assert.equal(academicGoals(late,a).some(g=>g.targetId==='term-theory'),false);
  assert.equal(turn('term-theory','qualify').occupation.assessment.track,'theory');
  clock(s,86400*2);assert.equal(turn('term-application','qualify').occupation.assessment.track,'application');
  const v=view(s,a,'world');assert.deepEqual(v.academicAssessments.map(x=>x.track),['theory','application']);
- assert.equal(v.academicBoards.find(x=>x.track==='theory').entries[0].actor,a);
+ assert.equal(v.academicBoards.find(x=>x.track==='theory').entries[0].actor,a);assert.equal(v.academicBoards.find(x=>x.track==='theory').cohort,'foundation-cohort');
  assert.equal(v.academicBoards.find(x=>x.track==='application').entries[0].score,40);
  assert.equal(v.academicBoards.find(x=>!x.track).entries.length,0);
  assert.equal(view(s,'a','player').academicBoards,undefined);
  const bad=structuredClone(s);Object.values(bad.academicAssessments)[0].track='invented';assert.throws(()=>validate(bad),/invalid academic assessment record/);
+});
+
+test('DA-11 academic sponsorship requires the earned subject result in addition to agreed standing',()=>{
+ let s=start('valedorn'),id='valedorn-grant-independent',x=s.academySponsorships[id],a=x.student;
+ const exam=structuredClone(s.targets['valedorn-research-exam']);exam.profession.assessment={...exam.profession.assessment,track:'funded-research'};
+ exam.profession.qualification='funded-research';s.economy.professions.scholarship.qualifications.push('funded-research');s.targets['funded-research']=exam;
+ x.academicMilestone={edition:exam.profession.assessment.edition,track:'funded-research',minimumScore:25};
+ const turn=(actor,intent,targetId)=>{s.time=Math.max(3600,s.time,s.actors[actor].agency.routine.nextAt);isolateRecruitment(s,actor);s.actors[actor].agency.goals=[{id:'grant-test',intent,targetId,motive:'growth',priority:100,repeat:false,done:false}];const r=resolve(s,{...req(s,'npc-turn',actor),actorId:actor},'world');assert.equal(r.result.status,'committed',JSON.stringify(r.result));assert.equal(r.result.success,true,JSON.stringify(r.result));s=r.state;validate(s);return r.result;};
+ turn(a,'work','valedorn-study-duty');turn(x.issuer,'attempt',x.actions.issue);turn(a,'attempt',x.actions.accept);
+ for(let i=0;i<3;i++)turn(a,'work','valedorn-study-duty');
+ assertBlockedSponsorship(s,a,x.actions.claim,'sponsorship-milestone');
+ turn(a,'apprentice','valedorn-research-apprentice');clock(s,86400*2);const result=turn(a,'qualify','funded-research');assert.ok(result.occupation.assessment.score>=25);
+ assert.equal(view(s,a,'world').sponsorships.find(v=>v.id===id).academicMilestoneMet,true);
+ const before=s.economy.balances[a],paid=turn(a,'attempt',x.actions.claim);assert.equal(paid.sponsorship.amount,10);assert.equal(s.economy.balances[a],before+10);assert.ok(paid.sponsorship.academicReceipt);
+ assertBlockedSponsorship(s,a,x.actions.claim,'sponsorship-unavailable');
 });
