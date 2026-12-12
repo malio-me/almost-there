@@ -1792,6 +1792,7 @@ test('DA-09 delegated custody requires actual travel, local authority, and a dis
  assert.equal(resolve(s,{...req(s,'borderAdmit','a'),inputs},'player').result.reason,'justice-capability');
  gm('gm-reveal',{actorId:'a',facts:['fact-new-sentence']});
  assert.equal(view(s,'a','player').judicialBounties[0].funded,false);
+ if(!Object.hasOwn(s.economy.balances,'a'))gm('gm-register',{accounts:['a']});
  s.economy.balances.court=10;const before=s.economy.balances.a;assert.equal(view(s,'a','player').judicialBounties[0].funded,true);
  // A separate disposable branch starts the hunter at the original site.
  // A disclosed rumour, not the actual remote suspect position, motivates travel.

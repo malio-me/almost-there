@@ -3436,7 +3436,6 @@ function resolveAction(s,q,principal,allowReaction,selectedReaction,validated=fa
  recordHuntContribution(s,q,t,result);
  if(affiliation&&q.intent!=='request-care'&&achieved(result))result.affiliation=applyAffiliation(n,q.actorId,affiliation);
  const circleContest=applyCirclePrize(n,q,circlePrize,success)??recordCircleFinish(n,q,result);if(circleContest)result.circleContest=circleContest;
- const institutionalContract=recordInstitutionalContract(n,q,result);if(institutionalContract)result.institutionalContract=institutionalContract;
  if(t.opportunity&&q.intent===t.opportunity.intent&&achieved(result))n.targets[q.targetId].opportunity.uses--;
  if(goal)finishGoal(n,q.actorId,goal,q.targetId,q.intent,result,traveling);
  if(parallelStart!==undefined){
@@ -3451,6 +3450,7 @@ function resolveAction(s,q,principal,allowReaction,selectedReaction,validated=fa
   const c=n.justiceCases[justiceResult.caseId],offense=n.justiceActions[c.offenseTarget??justiceResult.caseId];
   if(offense.publicSettlement){const civic=civicJusticeImpact(n,offense.publicSettlement,n.justiceLaws[offense.law].jurisdiction,justiceResult.kind);if(civic)justiceResult.civic=civic;}
  }
+ const institutionalContract=recordInstitutionalContract(n,q,result);if(institutionalContract)result.institutionalContract=institutionalContract;
  const custodyDeparture=recordCustodyDeparture(n,q,result);if(custodyDeparture)result.justiceCustody=custodyDeparture;
  const commitment=completeSocialCommitment(n,q,result);if(commitment)result.commitment=commitment;
  awardPatronage(n,q,result);
