@@ -5505,10 +5505,11 @@ function selectNpc(s,q,principal,eligible=()=>true,contactAwareness){
    if(d&&recoveryUrgency(planning,q.actorId,d,planned)<35)continue;
   }
   if(goal.source==='military'&&strategicAdjustment(s,q.actorId,goal,planned)<=0)continue;
+  if(goal.source==='event'&&s.time+planned.action.seconds>goal.deadline)continue;
   if(!remote){const traveling=intent!==goal.intent;if(routineFits(a,goal,s.time+planned.action.seconds,traveling)){const candidate={goal,planned,traveling,q:selected,contextualTarget,creationState:entry?.state??invention?.state,nativeEnrollment:entry?.receipt,formulaShare:growth.shares?.[goal.targetId]};if(!tactical&&!strategic&&eligible(candidate))return candidate;consider(candidate);}continue;}
   for(const targetId of routeToward(s,a,destination)){
    const step={...q,intent:'move',targetId},leg=planAction(s,step,principal);
-   if(!leg.reason&&routineFits(a,goal,s.time+leg.action.seconds,true)&&a.mana-leg.action.cost>=planned.action.cost&&(!t.opportunity||leg.action.seconds+planned.action.seconds<=t.opportunity.closesAt-s.time)){const candidate={goal,planned:leg,traveling:true,q:step};if(!tactical&&!strategic&&eligible(candidate))return candidate;consider(candidate);break;}
+   if(!leg.reason&&routineFits(a,goal,s.time+leg.action.seconds,true)&&a.mana-leg.action.cost>=planned.action.cost&&(!t.opportunity||leg.action.seconds+planned.action.seconds<=t.opportunity.closesAt-s.time)&&(goal.source!=='event'||leg.action.seconds+planned.action.seconds+(a.agency.routine?.interval??0)<=goal.deadline-s.time)){const candidate={goal,planned:leg,traveling:true,q:step};if(!tactical&&!strategic&&eligible(candidate))return candidate;consider(candidate);break;}
   }
  }
  // Survival, local movement and learned counters use the same candidate

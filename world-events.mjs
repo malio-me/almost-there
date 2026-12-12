@@ -44,6 +44,9 @@ function validTrigger(s,x){
   x.kind==='marriage'&&own(s.families,x.subject)||
   x.kind==='judgment'&&own(s.justiceLaws,x.subject)||
   x.kind==='migration'&&own(s.civilianSettlements,x.subject)||
+  x.kind==='discovery'&&s.targets[x.subject]?.context?.sharedSurvey===true||
+  x.kind==='arena-result'&&own(s.arenaMatches,x.subject)||
+  x.kind==='circle-result'&&own(s.circleContests,x.subject)||
   x.kind==='treaty'&&Object.values(s.targets).some(t=>t.political?.kind==='propose-treaty'&&t.political.treaty===x.subject));
 }
 function triggerMatches(x,r){
@@ -51,6 +54,9 @@ function triggerMatches(x,r){
  if(x.kind==='marriage')return r.social?.marriage?.house===x.subject;
  if(x.kind==='judgment')return r.justice?.kind==='adjudicate'&&r.justice.status==='assessed';
  if(x.kind==='migration')return ['relocate-residents','relocate-displaced'].includes(r.military?.kind)&&r.military.destination===x.subject&&int(r.military.relocated,1,MAX);
+ if(x.kind==='discovery')return r.discovery?.survey?.target===x.subject;
+ if(x.kind==='arena-result')return r.arena?.match===x.subject&&r.arena.status==='complete';
+ if(x.kind==='circle-result')return r.circleContest?.id===x.subject&&r.circleContest.kind==='finish';
  return r.political?.kind==='ratify-treaty'&&r.political.treaty===x.subject&&r.political.status==='active';
 }
 function matches(s,x,r){
@@ -116,7 +122,7 @@ export function validateEvents(s){
   if(own(l,'notBefore')&&!int(l.notBefore,0,MAX-l.duration)||own(l,'trigger')&&!validTrigger(s,l.trigger))throw Error('invalid situational event prerequisite');
   if(civic(l)){
    const c=s.civilianSettlements?.[l.settlement],p=t.warfare;
-   if(!only(l,[...base,'settlement','condition','disruptionRift'])||!c?.governance||c.location!==l.location||!['grievances','infrastructure','displacement','provisions'].includes(condition(l))||!int(l.threshold,provisions(l)||condition(l)==='infrastructure'?0:1,provisions(l)?c.storage-1:condition(l)==='displacement'?1000000:condition(l)==='infrastructure'?99:100)||(provisions(l)?!provisioningKinds.includes(p?.kind):p?.kind!==serviceKind(l))||p.settlement!==l.settlement||!t.context?.requiresKnowledge.includes(l.fact))throw Error('invalid civic event law');
+   if(!only(l,[...base,'settlement','condition','disruptionRift','regionalCall'])||own(l,'regionalCall')&&l.regionalCall!==true||!c?.governance||c.location!==l.location||!['grievances','infrastructure','displacement','provisions'].includes(condition(l))||!int(l.threshold,provisions(l)||condition(l)==='infrastructure'?0:1,provisions(l)?c.storage-1:condition(l)==='displacement'?1000000:condition(l)==='infrastructure'?99:100)||(provisions(l)?!provisioningKinds.includes(p?.kind):p?.kind!==serviceKind(l))||p.settlement!==l.settlement||!t.context?.requiresKnowledge.includes(l.fact))throw Error('invalid civic event law');
   }else if(!only(l,[...base,'stockOwner','item','disruptionRift'])||!own(s.goods?.stocks,l.stockOwner)||!own(s.goods?.items,l.item)||!int(l.threshold,0,1000000)||!g||g.kind!=='sell'||g.vendor!==l.stockOwner||g.item!==l.item||!g.requiresKnowledge?.includes(l.fact)||g.uses>1)throw Error('invalid world event law');
   if(own(l,'disruptionRift')&&(!id(l.disruptionRift)||!own(s.dimensionalRifts,l.disruptionRift)))throw Error('invalid event rift dependency');
   targets.add(l.response);
@@ -180,9 +186,9 @@ export function eventGoals(s,a){
   if(diplomatic(l)||aperture(l))return []; // Existing political opportunities own the decision.
   const e=s.worldEvents?.[key],t=s.targets[l.response];
   if(e?.status!=='open'||s.time>=e.closesAt||!a.knowledge.includes(l.fact))return [];
-  const goal=(targetId,id)=>({id,source:'event',targetId,intent:responseKind(l),motive:civic(l)?'aid':'growth',priority:85,repeat:true,done:false});
-  if(!civic(l))return (s.goods.stocks[who]?.[l.item]??0)>=t.goods.quantity?[goal(l.response,'event-'+key)]:[];
-  if(a.location!==l.location)return [];
+  const goal=(targetId,id)=>({id,source:'event',targetId,intent:responseKind(l),motive:civic(l)?'aid':'growth',priority:85,repeat:true,done:false,deadline:e.closesAt});
+  if(!civic(l))return s.time+t.goods.seconds<=e.closesAt&&(s.goods.stocks[who]?.[l.item]??0)>=t.goods.quantity?[goal(l.response,'event-'+key)]:[];
+  if(a.location!==l.location&&!l.regionalCall)return [];
   // The civilian action planner still owns authority, credentials, supplies,
   // compensation and daily limits. A notice cannot confer those rights.
   return civicResponses(s,l).flatMap((targetId,i)=>{const x=s.targets[targetId],c=x.context;return s.time+c.seconds<=e.closesAt&&c.uses===1&&(!own(c,'actorId')||c.actorId===who)&&c.requiresKnowledge.every(k=>a.knowledge.includes(k))?[goal(targetId,'event-'+key+(i?'-'+i:''))]:[];});
@@ -205,6 +211,7 @@ export function localEventBoundary(s,a,end){
  for(const [key,l] of Object.entries(s.worldEventLaws??{})){
   if(l.location!==actor.location||!actor.knowledge.includes(l.fact))continue;
   const e=s.worldEvents?.[key];if(e&&e.status!=='open')continue;
+  if(e&&e.closesAt>s.time&&e.closesAt<=end)earliest=Math.min(earliest,e.closesAt);
   if(diplomatic(l)){if(!e&&offer(s,l)?.status==='offered'&&s.time+1<=end)earliest=Math.min(earliest,s.time+1);continue;}
   if(aperture(l)){
    if(!e){const w=surveyWindow(s,l,s.time+1),seconds=s.targets[l.response].context.seconds,at=w.schedule==='open'&&w.windowClosesAt-s.time-1>=seconds?s.time+1:w.nextOpensAt;

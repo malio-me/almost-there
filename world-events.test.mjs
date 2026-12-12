@@ -240,3 +240,25 @@ test('DA-10 migration or court judgment can open an authored response without a 
   assert.equal(s.worldEvents.shortage.openingTrigger,'trigger');assert.equal(r.worldEvents[0].status,'open');
  }
 });
+
+test('DA-10 discoveries and competitive results can trigger material demand only after a real successful outcome',()=>{
+ for(const kind of ['discovery','arena-result','circle-result']){
+  const s=setup();s.actors.a.location='port';s.goods.stocks.market.grain=8;
+  s.targets.survey={context:{sharedSurvey:true}};s.arenaMatches={match:{}};s.circleContests={circle:{}};
+  const subject={discovery:'survey','arena-result':'match','circle-result':'circle'}[kind];
+  s.worldEventLaws.shortage.trigger={kind,subject,afterRevision:s.revision};validateEvents(s);
+  s.time++;s.revision++;const r={success:true,revision:s.revision,...(kind==='discovery'?{discovery:{survey:{target:'survey'}}}:kind==='arena-result'?{arena:{match:'match',status:'complete',winner:'a'}}:{circleContest:{id:'circle',kind:'finish',circle:'a'}})};
+  assert.deepEqual(advanceEvents(s,q(),{...r,success:false}),[]);
+  r.worldEvents=advanceEvents(s,{...q('a','other'),requestId:'outcome'},r);s.history.outcome={result:r};validateEvents(s);assert.equal(s.worldEvents.shortage.openingTrigger,'outcome');
+  assert.equal(localEventBoundary(s,'a',s.time+120),s.time+120);
+ }
+});
+test('DA-10 regional civic calls permit informed remote workers to consider actual service, not grant authority',()=>{
+ const s=setup();s.actors.a.location='remote';s.civilianSettlements={town:{location:'port',governance:{grievances:30}}};
+ s.targets.clinic={location:'port',progress:0,context:{actorId:'a',seconds:60,uses:1,requiresKnowledge:['notice']},warfare:{kind:'civic-service',settlement:'town',service:'public-health',wage:4}};
+ registerEvents(s,{worldEventLaws:{health:{name:'Clinic call',location:'port',fact:'notice',settlement:'town',threshold:20,duration:120,response:'clinic',regionalCall:true}}});
+ s.revision++;advanceEvents(s,q('a','other'),{success:true});validateEvents(s);
+ const g=eventGoals(s,s.actors.a).find(x=>x.targetId==='clinic');assert.equal(g.deadline,120);assert.equal(eventGoals(s,s.actors.b).length,0);
+ delete s.worldEventLaws.health.regionalCall;assert.equal(eventGoals(s,s.actors.a).some(x=>x.targetId==='clinic'),false);
+ s.worldEventLaws.health.regionalCall=true;s.time=61;assert.equal(eventGoals(s,s.actors.a).some(x=>x.targetId==='clinic'),false);
+});
