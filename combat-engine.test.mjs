@@ -1759,3 +1759,55 @@ test('repeated penetrated defences favour changing tactics according to temperam
  const after=combatAwareness(s,'a'),margin=score('answer',after)-score('brace',after);
  assert.ok(margin>before);s.actors.b.mana=0;s.actors.b.attribute=999;assert.equal(score('answer',after)-score('brace',after),margin);
 });
+
+test('DA-09 delegated custody requires actual travel, local authority, and a disclosed current sentence',async()=>{
+ const {inspectComposition}=await import('./gameplay.mjs');
+ let s=currentSetup();
+ for(const [id,x] of [['a',0],['b',1]]){s.actors[id].combatCoordinates={location:'yard',x,y:0};Object.assign(s.actors[id].living.health,{stamina:50,maxStamina:100});}
+ s.actors.c={...structuredClone(s.actors.b),controller:'magistrate',living:ordinaryHuman('Magistrate')};delete s.actors.c.combatCoordinates;
+ s.actors.d={...structuredClone(s.actors.b),controller:'reviewer',living:ordinaryHuman('Reviewer')};delete s.actors.d.combatCoordinates;
+ const gm=(intent,inputs)=>{s=commit(resolve(s,{requestId:'gm-'+s.revision,campaignId:s.campaignId,rulesVersion:s.rulesVersion,expectedRevision:s.revision,intent,inputs},'gm'));};
+ const entity=(name,links=[])=>({kind:'guild',name,summary:name,links});
+ const fact=(entityId,text)=>({entityId,text,kind:'fact',discovery:'narrative'});
+ const procedure=description=>({location:'yard',progress:0,context:{sharedJustice:true,description,seconds:1,cost:0,dc:1,uses:1,requiresKnowledge:['fact-local-law'],successFacts:[]}});
+ const roles={member:{title:'Member',rank:0,permissions:[]},officer:{title:'Officer',rank:1,permissions:['command']},judge:{title:'Judge',rank:2,permissions:['appoint','treasury']}};
+ const organisation=members=>({entryRole:'member',open:false,roles,members,objectives:{}});
+ gm('gm-register',{entities:{court:entity('Local court'),tribunal:entity('Review tribunal'),'person-a':{...entity('Officer',[{kind:'actor',id:'a'}]),kind:'person'},'person-b':{...entity('Accused',[{kind:'actor',id:'b'}]),kind:'person'}},facts:{'fact-local-law':fact('court','Unauthorised entry merits confinement; the review tribunal may shorten the term.'),'fact-local-lead':fact('court','The officer observed the entry.'),'fact-admission':fact('tribunal','The tribunal recognises current court sentences at the border post.'),'fact-bounty':fact('court','Tribunal members may claim a funded judicial reward after lawful admission.'),'fact-person-a':fact('person-a','Recognised officer'),'fact-person-b':fact('person-b','Recognised accused')},accounts:['court','tribunal']});
+ // A disposable fixture represents already established court memberships.
+ // Live registration cannot install existing people as institutional founders.
+ const membership=role=>({role,joinedAt:s.revision,standing:0});
+ s.organisations={court:organisation({a:membership('officer'),c:membership('judge')}),tribunal:organisation({d:membership('judge'),a:membership('member')})};validate(s);
+ gm('gm-register',{targets:{entry:{location:'yard',progress:0,context:{actorId:'b',description:'Enter the restricted enclosure',seconds:1,cost:0,dc:1,uses:1,requiresKnowledge:['fact-local-law'],successFacts:[]}},investigate:procedure('Investigate the recorded entry'),sentence:procedure('Pass sentence'),petition:procedure('Petition for mitigation'),grant:procedure('Grant mitigation'),admit:procedure('Admit the captured accused'),borderAdmit:{...procedure('Admit under recognised judgment'),location:'border',context:{...procedure('Admit under recognised judgment').context,requiresKnowledge:['fact-local-law','fact-admission']}},borderTravel:{location:'yard',progress:0,travel:{to:'border',cost:0,seconds:1,requires:['walk']}},leaveBorder:{location:'border',progress:0,travel:{to:'yard',cost:0,seconds:1,requires:['walk']}}},justiceLaws:{local:{jurisdiction:'court',location:'yard',fact:'fact-local-law',fine:0,custody:{seconds:180,admissions:{border:{jurisdiction:'tribunal',fact:'fact-admission'}},bounty:{guild:'tribunal',fact:'fact-bounty',reward:4}},review:{jurisdiction:'tribunal',custodySeconds:60}}},justiceActions:{entry:{law:'local',kind:'offense',lead:'fact-local-lead',witnesses:['a']},investigate:{law:'local',kind:'investigate'},sentence:{law:'local',kind:'adjudicate'},petition:{law:'local',kind:'petition-relief'},grant:{law:'local',kind:'grant-relief'},admit:{law:'local',kind:'admit-custody'},borderAdmit:{law:'local',kind:'admit-custody'}}});
+ for(const id of ['a','b','c','d'])gm('gm-reveal',{actorId:id,facts:['fact-local-law',...(id==='a'?['fact-person-b']:id==='b'?['fact-person-a']:[])]});
+ const apply=(id,who,inputs)=>{const q={...req(s,id,who),...(inputs?{inputs}:{})},r=resolve(s,q,s.actors[who].controller);s=commit(r);assert.equal(r.result.success,true,JSON.stringify(r.result));return {q,result:r.result};};
+ const inputs={justiceCase:'entry'};
+ assert.equal(apply('entry','b').result.justice.kind,'offense');assert.equal(apply('investigate','a',inputs).result.justice.kind,'investigate');
+ const original=apply('sentence','c',inputs);assert.equal(original.result.justice.custodySeconds,180);apply('petition','b',inputs);
+ assert.equal(resolve(s,{...req(s,'admit','a'),inputs},'player').result.reason,'justice-capability');
+ const reviewed=apply('grant','d',inputs);assert.equal(reviewed.result.justice.custodySeconds,60);
+ gm('gm-register',{facts:{'fact-old-sentence':{...fact('court','Original court sentence.'),judicialNotice:{receipt:original.q.requestId}},'fact-new-sentence':{...fact('court','Reviewed court sentence.'),judicialNotice:{receipt:reviewed.q.requestId}}}});
+ gm('gm-reveal',{actorId:'a',facts:['fact-admission','fact-old-sentence','fact-bounty']});
+ for(const who of ['a','b']){const request={...req(s,'borderTravel',who),intent:'move'};s=commit(resolve(s,request,s.actors[who].controller));}
+ for(const [id,x] of [['a',0],['b',1]])s.actors[id].combatCoordinates={location:'border',x,y:0};
+ assert.equal(resolve(s,{...req(s,'borderAdmit','a'),inputs},'player').result.reason,'justice-capability');
+ gm('gm-reveal',{actorId:'a',facts:['fact-new-sentence']});
+ assert.equal(view(s,'a','player').judicialBounties[0].funded,false);
+ if(!Object.hasOwn(s.economy.balances,'a'))gm('gm-register',{accounts:['a']});
+ s.economy.balances.court=10;const before=s.economy.balances.a;assert.equal(view(s,'a','player').judicialBounties[0].funded,true);
+ // A separate disposable branch starts the hunter at the original site.
+ // A disclosed rumour, not the actual remote suspect position, motivates travel.
+ const home=structuredClone(s);home.actors.a.location='yard';home.actors.a.combatCoordinates={location:'yard',x:0,y:0};home.actors.a.controller='world';home.actors.a.agency={personality:{ambition:95,diligence:80,caution:20,compassion:30,sociability:10},relationships:{},goals:[],memory:[],consents:[],shareable:[],carePolicy:'open'};
+ const rumor=resolve(home,{requestId:'pursuit-report',campaignId:home.campaignId,rulesVersion:home.rulesVersion,expectedRevision:home.revision,intent:'gm-register',inputs:{facts:{'fact-border-sighting':{entityId:'person-b',text:'The accused was reportedly seen at the border.',kind:'rumour',discovery:'narrative',judicialSighting:{caseId:'entry',location:'border',observedAt:home.time,validUntil:home.time+60}}}}},'gm');assert.equal(rumor.result.status,'committed',JSON.stringify(rumor.result));
+ const heard=resolve(rumor.state,{requestId:'pursuit-disclosed',campaignId:home.campaignId,rulesVersion:home.rulesVersion,expectedRevision:rumor.state.revision,intent:'gm-reveal',inputs:{actorId:'a',facts:['fact-border-sighting']}},'gm');assert.equal(heard.result.status,'committed',JSON.stringify(heard.result));
+ const chased=resolve(heard.state,req(heard.state,'a','a','npc-turn'),'world');assert.equal(chased.result.npcAction?.targetId,'borderTravel',JSON.stringify(chased.result));assert.equal(chased.state.actors.a.location,'border');
+
+ for(const [who,mode,opponent] of [['b','surrender','a'],['a','capture','b']]){
+  const p=inspectComposition({text:JSON.stringify(s)},s.campaignId,s.actors[who].controller,who,{control:{mode,opponent}});assert.ok(p.ready,JSON.stringify(p));apply(p.targetId,who,p.inputs);
+ }
+ const capture=s.actors.b.combatHold.receipt;
+ const {q,result}=apply('borderAdmit','a',inputs);assert.equal(result.justice.location,'border');assert.equal(result.justice.bounty,4);assert.equal(s.economy.balances.a,before+4);assert.equal(view(s,'a','player').judicialBounties,undefined);assert.equal(s.justiceCases.entry.custody.location,'border');assert.equal(resolve(s,{...req(s,'leaveBorder','b'),intent:'move'},'defender').result.reason,'judicial-custody');assert.equal(result.justice.capture,capture);assert.equal(result.justice.custodyUntil,s.time+60);assert.equal(s.actors.b.combatHold,undefined);
+ assert.equal(view(s,'b','defender').justiceCases[0].custodyStatus,'confined');assert.equal(s.economy.balances.court,6);
+ assert.deepEqual(resolve(s,q,'player'),{state:s,result});assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
+ const forged=structuredClone(s);forged.justiceCases.entry.custody.until+=120;assert.throws(()=>validate(forged),/judicial custody evidence/);
+});
+

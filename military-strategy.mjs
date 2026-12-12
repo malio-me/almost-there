@@ -1,3 +1,4 @@
+import {militaryBudgetGoals} from './economic-funding.mjs';
 import {opposingSides,militaryHostile,isCurrentFront,warGroup,militaryParticipant,militaryTreaty} from './military-territory.mjs';
 import {fieldEffects} from './military-native.mjs';
 // Fictional campaign deliberation: own formation readiness and explicitly
@@ -98,11 +99,14 @@ function voluntaryAidGoals(s,a){
  });
 }
 export function militaryGoals(s,a){
- const actor=s.actors[a],policy=actor.agency.militaryStrategy,aid=voluntaryAidGoals(s,a);if(!policy)return aid;
+ const actor=s.actors[a],policy=actor.agency.militaryStrategy,aid=[...voluntaryAidGoals(s,a),...militaryBudgetGoals(s,a)];if(!policy)return aid;
  return [...aid,...Object.entries(s.targets).filter(([id,t])=>militaryOrder(t)&&!t.combat?.independent&&t.context.uses===1&&known(s,a,t)&&t.location===actor.location&&policy.campaigns.includes(militaryOrder(t).campaign)&&!actor.agency.goals.some(g=>g.targetId===id&&g.intent==='attempt'&&!g.done)).map(([targetId,t])=>({id:targetId,source:'military',targetId,intent:'attempt',motive:['withdraw','rally','recover-wounded','resupply','draw-depot','offer-surrender','release-prisoners','demobilize'].includes(militaryOrder(t).kind)||t.combat?.mode==='protect'?'survival':'duty',priority:35,repeat:true,done:false}))];
 }
 export function strategicAdjustment(s,a,g,planned){
  const actor=s.actors[a],policy=actor.agency.militaryStrategy,t=s.targets[g.targetId],p=militaryOrder(t);
+ // Budget goals have already checked the known local order, available cash,
+ // reserve and treasury permission. They are not battlefield orders.
+ if(g.source==='military'&&g.intent==='allocate-military'&&t.organisation?.kind==='allocate-military')return 40;
  if(!policy||!p||p.independent===true||!policy.campaigns.includes(p.campaign))return 0;
  if(['relief','rebuild','resettle','release-surplus','repatriate'].includes(p.kind)){
   const c=s.civilianSettlements[p.settlement],traits=actor.agency.personality;

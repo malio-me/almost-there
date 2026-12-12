@@ -1,3 +1,4 @@
+import {releaseExpiredProjects} from './economic-funding.mjs';
 import {validCultivationAid,prepareCultivationAid,applyCultivationAid,cultivationAidCandidates} from './cultivation-aids.mjs';
 import {historicalRunic,interruptedRunicUse,interruptedRunicPreparation} from './runic.mjs';
 import {historicalDimensional,developHistoricalSpatialMark,developEstablishedDimensional} from './dimensional.mjs';
@@ -20,7 +21,7 @@ import {freightGoals} from './institutional-freight.mjs';
 import {covenantMethodProven,naturalProjection} from './covenant-middle.mjs';
 import {protectCovenantExposure,prepareCovenantPassage,consumeCovenantPassage} from './covenant-apex.mjs';
 import {prepareCreationArcane,prepareCreationRunic,prepareCreationPrecision,validConvergence,nativeCreationReady,contributorDesign,covenantCalibrationTarget} from './creation-convergence.mjs';
-import {localNaturalRoutes,prepareManifestedTravel} from './travel-law.mjs';
+import {localNaturalRoutes,prepareManifestedTravel,applyJourney,journeyOptions,journeyProvisionGoals} from './travel-law.mjs';
 import {consumeSacredTraversal,sacredRadiance} from './mysticism-middle.mjs';
 import {canCrossRift} from './rift-window.mjs';
 import {tempoProfile} from './combat-timing.mjs';
@@ -118,13 +119,13 @@ import {advanceRiftEmergence,localSurveyOptions,localPassageOptions,frontierOpti
 import {expandSettlement,validateSettlements,settlementView} from './settlement-expansion.mjs';
 import {populationInputs,validatePopulation,populationAdult} from './population.mjs';
 import {validateEvents,prepareEvent,advanceEvents,eventView,localEventBoundary} from './world-events.mjs';
-import {validateJustice,prepareJustice,applyJustice,justiceView,justiceOptions,activeJudicialCustody,recordCustodyDeparture,custodyRouteAllowed,judicialApprehension} from './justice.mjs';
+import {validateJustice,prepareJustice,applyJustice,justiceView,justiceOptions,activeJudicialCustody,recordCustodyDeparture,custodyRouteAllowed,judicialApprehension,judicialPursuitGoals} from './justice.mjs';
 import {validateGoods,prepareGoods,applyGoods,goodsView} from './goods.mjs';
 import {chooseNpcCreationMaterials,resolveCreationMaterials} from './material-creation.mjs';
 import {reconcileEquipment,spendEquipmentWear,spendEquipmentActivation,equipmentView,contextualFitting} from './crafted-equipment.mjs';
 import {reconcileRunicHosts,hostSound,artifactSpiritActive,reconcileArtifactSpirits,portableSpiritUse,mobileArtifact,runicCombatApplication} from './runic-host.mjs';
 import {validInscriptionMaterials} from './runic-materials.mjs';
-import {validateRegistry,gmAuthorized,applyRegistration,applyReveal,registryView,prepareContext,applyContext,researchOptions,skillRecognitionView} from './world-registry.mjs';
+import {validateRegistry,gmAuthorized,applyRegistration,applyReveal,registryView,prepareContext,applyContext,researchOptions,skillRecognitionView,audienceReputationView} from './world-registry.mjs';
 import {validateProfessions,prepareProfession,applyProfession,careerView,validateCredential,mentorships,prepareNativeMentorship,nativeTransmissionPriority} from './professions.mjs';
 import {validateWorldTarget,targetLocation,opportunityIntent,opportunityAvailable,prepareTravel,routeToward,achieved,due,routineFits} from './world-routines.mjs';
 import {constructServicePermission,validDialogue,dialogueView,contextualDialogue,validContextualCare,contextualConversations} from './dialogue.mjs';
@@ -3372,6 +3373,7 @@ function resolveAction(s,q,principal,allowReaction,selectedReaction,validated=fa
  const movement=travel&&(!(dimensional?.travel||covenant?.travel)||success)?{from:a.location,to:travel.to}:null;
  const withdrawal=movement&&moveIntent?screen:null;
  const departure=movement&&moveIntent?{actorId:q.actorId,targetId:q.targetId,time:n.time,screened:!!withdrawal}:null;
+ if(movement&&travel.journey&&success)movement.journey=applyJourney(n,q.actorId,travel.journey);
  if(movement){if(moveIntent){observeDeparture(s,n,q.actorId,q.targetId,withdrawal);observePartyDeparture(s,n,q.actorId,q.targetId);}n.actors[q.actorId].location=movement.to;if(travel.covenantPassage)movement.covenantPassage=consumeCovenantPassage(n,travel.covenantPassage);if(travel.sacredTraversal)movement.sacredTraversal=consumeSacredTraversal(n,q.actorId,travel.sacredTraversal);if(travel.relocation){applyWildlifeRelocation(n,q.actorId,travel.relocation);movement.relocation=travel.relocation;}delete n.actors[q.actorId].combatCoordinates;delete n.actors[q.actorId].combatGuard;clearGroupMovement(n,q.actorId);if(moveIntent)observePursuitArrival(s,n,q.actorId,q.targetId);if(travel.mount){const m=travel.mount,b=n.actors[m.beast];b.mana-=m.cost;b.location=movement.to;if(m.relocation){applyWildlifeRelocation(n,m.beast,m.relocation);movement.relocation=m.relocation;}delete b.combatCoordinates;delete b.combatGuard;clearGroupMovement(n,m.beast);movement.mount={beast:m.beast,agreement:m.agreement,permission:m.permission,manaDelta:-m.cost};}}
 
  const transit=movement&&gateTravel?applyGateTravel(n,q.actorId,gateTravel):null;
@@ -3434,7 +3436,6 @@ function resolveAction(s,q,principal,allowReaction,selectedReaction,validated=fa
  recordHuntContribution(s,q,t,result);
  if(affiliation&&q.intent!=='request-care'&&achieved(result))result.affiliation=applyAffiliation(n,q.actorId,affiliation);
  const circleContest=applyCirclePrize(n,q,circlePrize,success)??recordCircleFinish(n,q,result);if(circleContest)result.circleContest=circleContest;
- const institutionalContract=recordInstitutionalContract(n,q,result);if(institutionalContract)result.institutionalContract=institutionalContract;
  if(t.opportunity&&q.intent===t.opportunity.intent&&achieved(result))n.targets[q.targetId].opportunity.uses--;
  if(goal)finishGoal(n,q.actorId,goal,q.targetId,q.intent,result,traveling);
  if(parallelStart!==undefined){
@@ -3449,6 +3450,7 @@ function resolveAction(s,q,principal,allowReaction,selectedReaction,validated=fa
   const c=n.justiceCases[justiceResult.caseId],offense=n.justiceActions[c.offenseTarget??justiceResult.caseId];
   if(offense.publicSettlement){const civic=civicJusticeImpact(n,offense.publicSettlement,n.justiceLaws[offense.law].jurisdiction,justiceResult.kind);if(civic)justiceResult.civic=civic;}
  }
+ const institutionalContract=recordInstitutionalContract(n,q,result);if(institutionalContract)result.institutionalContract=institutionalContract;
  const custodyDeparture=recordCustodyDeparture(n,q,result);if(custodyDeparture)result.justiceCustody=custodyDeparture;
  const commitment=completeSocialCommitment(n,q,result);if(commitment)result.commitment=commitment;
  awardPatronage(n,q,result);
@@ -3458,7 +3460,9 @@ function resolveAction(s,q,principal,allowReaction,selectedReaction,validated=fa
  const machinery=advanceRunicMachinery(n,s.time,q.actorId);if(machinery.length)result.machinery=machinery;
  reconcileEquipment(n);reconcileRunicHosts(n);reconcileArtifactSpirits(n);reconcileControl(n);
  const changedEvents=advanceEvents(n,q,result).filter(x=>n.actors[q.actorId].knowledge.includes(n.worldEventLaws[x.id].fact));if(changedEvents.length)result.worldEvents=changedEvents;
+ releaseExpiredProjects(n);
  publishHouseVacancies(n,s.revision);
+ if(n.economy?.currencyUnit)result.currencyUnit=n.economy.currencyUnit;
  n.history[q.requestId]={fingerprint,result};
  return {state:n,result,...(exchange?{worldTurnsUsed:exchange.reactions?.length??1}:{})};
 }
@@ -4114,7 +4118,7 @@ function planAction(s,q,principal,remaining){
  if(travel?.reason)return fail(travel.reason);
  if(moveIntent&&!custodyRouteAllowed(s,q.actorId,q.targetId))return fail('judicial-custody');
  const mount=moveIntent?prepareMountedTravel(s,q):null;if(mount?.reason)return fail(mount.reason);
- if(mount&&(travel.covenantPassage||travel.sacredTraversal))return fail('mount-route');
+ if(mount&&(travel.covenantPassage||travel.sacredTraversal||travel.journey))return fail('mount-route');
  if(mount){if(!spatialTravelAllowed(s,mount.beast,a.location,travel.to))return fail('mount-route');travel={...travel,action:{...travel.action,seconds:mount.seconds},mount};}
  if(travel&&annihilatedLocation(s,travel.to))return fail('world-annihilated');
  if(travel&&a.wildlife&&!scopeContains(s,a.wildlife.region,travel.to)){
@@ -4175,9 +4179,10 @@ function planAction(s,q,principal,remaining){
  const grand=prepareRunicFormationAccess(s,q,t,action.seconds);if(grand?.reason)return fail(grand.reason);
  if(combat?.weapon?.activation){const cost=action.cost+combat.weapon.activation.mana;if(!Number.isSafeInteger(cost))return fail('overflow');action={...action,cost};}
  const exertion=preparePhysicalExertion(a,t,combat,action,technique,s.martialLaws?.[t.martial?.law]);if(exertion.reason)return fail(exertion.reason);
+ if(travel?.journey?.fatigue){if(a.living.health.stamina-exertion.cost<travel.journey.fatigue)return fail('stamina');exertion.cost+=travel.journey.fatigue;}
  if(exertion.mana!==action.cost)action={...action,cost:exertion.mana};
  if(!calendarAllows(s,t,action.seconds))return fail('calendar-closed');
- if(!contractContributionAllowed(s,affiliation,action.seconds))return fail('contract-window');
+ if(!contractContributionAllowed(s,affiliation,action.seconds,q.actorId,q.targetId))return fail('contract-window');
  if(a.mana<action.cost) return fail('resource');
  if(t.opportunity&&action.seconds>t.opportunity.closesAt-s.time)return fail('opportunity-unavailable');
  if(s.revision===Number.MAX_SAFE_INTEGER || s.time>Number.MAX_SAFE_INTEGER-action.seconds || t.progress===Number.MAX_SAFE_INTEGER || a.proficiency>Number.MAX_SAFE_INTEGER-Math.floor(a.attribute/2)-20) return fail("overflow");
@@ -4784,7 +4789,7 @@ function npcDevelopmentChoices(s,actorId,principal,applicationMethods=()=>npcApp
      const legs=routeToward(preview,actor,task.location),id=legs[0],route=preview.targets[id];
      if(!route?.travel||Object.keys(route).some(k=>!['location','progress','travel'].includes(k)))return false;
      const leg=planAction(preview,{actorId,targetId:id,intent:'move'},principal);
-     if(leg.reason||leg.travel?.to!==route.travel.to)return false;
+     if(leg.reason||leg.travel?.to!==route.travel.to||leg.travel.journey)return false;
      actor.location=leg.travel.to;actor.mana-=leg.action.cost;preview.time+=leg.action.seconds+interval;
     }
     if(prepareDimensional(preview,{actorId},task).reason)return false;
@@ -5146,7 +5151,7 @@ function selectNpc(s,q,principal,eligible=()=>true,contactAwareness){
  // planner, not through player commands or automatic success.
  const held=activeControl(s,q.actorId),apprehensions=judicialApprehension(s,q.actorId);
  if(held){
-  if(held.role==='holder'&&held.phase==='captured'&&a.agency.personality.diligence>=60){
+  if(held.role==='holder'&&held.phase==='captured'&&(a.agency.personality.diligence>=60||apprehensions.includes(held.victim))){
    for(const opt of justiceOptions(s,q.actorId).filter(x=>x.kind==='admit-custody')){
     const selected={...q,targetId:opt.targetId,intent:opt.intent,inputs:opt.inputs};
     const planned=planAction(s,selected,principal),goal={id:opt.targetId,source:'justice',targetId:opt.targetId,intent:opt.intent,inputs:opt.inputs,motive:'duty',priority:95,repeat:true,done:false};
@@ -5438,7 +5443,7 @@ function selectNpc(s,q,principal,eligible=()=>true,contactAwareness){
    growth.targets[id]=t;growth.choices.push(goal);
   }
  }
- const goals=[...rankedGoals(s,q.actorId,awareness),...patronageGoals(s,q.actorId),...seaContinuityGoals(s,q.actorId),...estateGoals(s,q.actorId),...recruitmentGoals(s,q.actorId),...institutionalDutyGoals(s,q.actorId),...houseSuccessionGoals(s,q.actorId),...recognitionGoals(s,q.actorId),...institutionalContractGoals(s,q.actorId),...freightGoals(s,q.actorId),...growth.choices].map(goal=>({goal,score:goalScore(s,q.actorId,goal)})).sort((x,y)=>y.score-x.score||(x.goal.id<y.goal.id?-1:x.goal.id>y.goal.id?1:0));
+ const goals=[...rankedGoals(s,q.actorId,awareness),...(!held&&!strategic?judicialPursuitGoals(s,q.actorId,routeToward):[]),...(!tactical&&!strategic?journeyProvisionGoals(s,q.actorId,routeToward):[]),...patronageGoals(s,q.actorId),...seaContinuityGoals(s,q.actorId),...estateGoals(s,q.actorId),...recruitmentGoals(s,q.actorId),...institutionalDutyGoals(s,q.actorId),...houseSuccessionGoals(s,q.actorId),...recognitionGoals(s,q.actorId),...institutionalContractGoals(s,q.actorId),...freightGoals(s,q.actorId),...growth.choices].map(goal=>({goal,score:goalScore(s,q.actorId,goal)})).sort((x,y)=>y.score-x.score||(x.goal.id<y.goal.id?-1:x.goal.id>y.goal.id?1:0));
  for(const {goal,score} of goals){
   // Optional growth must be worthwhile compared with doing nothing; no individual trait is a gate.
   if(goal.motive==='growth'&&['research','native-development'].includes(goal.source)&&score<=0)continue;
@@ -5500,10 +5505,11 @@ function selectNpc(s,q,principal,eligible=()=>true,contactAwareness){
    if(d&&recoveryUrgency(planning,q.actorId,d,planned)<35)continue;
   }
   if(goal.source==='military'&&strategicAdjustment(s,q.actorId,goal,planned)<=0)continue;
+  if(goal.source==='event'&&s.time+planned.action.seconds>goal.deadline)continue;
   if(!remote){const traveling=intent!==goal.intent;if(routineFits(a,goal,s.time+planned.action.seconds,traveling)){const candidate={goal,planned,traveling,q:selected,contextualTarget,creationState:entry?.state??invention?.state,nativeEnrollment:entry?.receipt,formulaShare:growth.shares?.[goal.targetId]};if(!tactical&&!strategic&&eligible(candidate))return candidate;consider(candidate);}continue;}
   for(const targetId of routeToward(s,a,destination)){
    const step={...q,intent:'move',targetId},leg=planAction(s,step,principal);
-   if(!leg.reason&&routineFits(a,goal,s.time+leg.action.seconds,true)&&a.mana-leg.action.cost>=planned.action.cost&&(!t.opportunity||leg.action.seconds+planned.action.seconds<=t.opportunity.closesAt-s.time)){const candidate={goal,planned:leg,traveling:true,q:step};if(!tactical&&!strategic&&eligible(candidate))return candidate;consider(candidate);break;}
+   if(!leg.reason&&routineFits(a,goal,s.time+leg.action.seconds,true)&&a.mana-leg.action.cost>=planned.action.cost&&(!t.opportunity||leg.action.seconds+planned.action.seconds<=t.opportunity.closesAt-s.time)&&(goal.source!=='event'||leg.action.seconds+planned.action.seconds+(a.agency.routine?.interval??0)<=goal.deadline-s.time)){const candidate={goal,planned:leg,traveling:true,q:step};if(!tactical&&!strategic&&eligible(candidate))return candidate;consider(candidate);break;}
   }
  }
  // Survival, local movement and learned counters use the same candidate
@@ -5747,14 +5753,14 @@ function parallelRoutine(s,before,focusActor,actorId,selected,deferred,occupied)
  const job=p.profession&&['work','qualify','apprentice'].includes(q.intent)&&keys('profession','affiliation')&&!p.profession.hunt&&!p.profession.survey&&!p.profession.assessment&&!p.profession.p.beastTraining&&!p.profession.p.legacyHall;
  const trade=p.goods&&['buy','sell','gather','craft'].includes(q.intent)&&keys('goods','affiliation')&&!t.goods.theft&&!t.goods.rift&&!t.goods.carcass&&!t.goods.creationSupply&&!t.goods.medicineSupply&&!p.goods.creation&&!p.goods.hunt&&!p.goods.commissionSale;
  const freight=q.intent==='deliver-freight'&&p.organisation?.freight?.kind==='deliver-freight'&&keys('organisation');
- const move=q.intent==='move'&&p.travel&&keys('travel')&&!t.travel.rift&&!p.gateTravel&&!p.travel.mount&&!p.travel.relocation&&!p.travel.covenantPassage&&!p.travel.sacredTraversal&&!p.screen&&!p.interception&&!p.combat&&![before.actors[focusActor]?.location,s.actors[focusActor]?.location].includes(p.travel.to);
+ const move=q.intent==='move'&&p.travel&&!p.travel.journey&&keys('travel')&&!t.travel.rift&&!p.gateTravel&&!p.travel.mount&&!p.travel.relocation&&!p.travel.covenantPassage&&!p.travel.sacredTraversal&&!p.screen&&!p.interception&&!p.combat&&![before.actors[focusActor]?.location,s.actors[focusActor]?.location].includes(p.travel.to);
  const affiliatedPractice=q.intent==='practice'&&!!p.affiliation&&keys('affiliation');
  // A named lesson or treatment uses the existing agreement/consent owner.
  // A simple conversation has an actual independently prepared response.
  const treatment=q.intent==='treat'&&p.care?.patientId!==actorId&&keys('healthCare');
  const purpose=q.inputs?.purpose;
  const dialoguePurposes=['converse','ask','thank','apologise','offer-friendship','request-loan','repay-loan','request-household-aid','request-service','promise-service','request-mentorship','invite-party','request-expedition'];
- const conversation=q.intent==='interact'&&p.social&&keys('social')&&(!q.inputs&&['greet','request-knowledge','expedition-agreement'].includes(t.social?.kind)||dialoguePurposes.includes(purpose)&&q.inputs.npcDecision===undefined);
+ const conversation=q.intent==='interact'&&p.social&&!p.social.interpreter&&keys('social')&&(!q.inputs&&['greet','request-knowledge','expedition-agreement'].includes(t.social?.kind)||dialoguePurposes.includes(purpose)&&q.inputs.npcDecision===undefined);
  const careRequest=q.intent==='request-care'&&p.social&&keys('healthCare')&&!q.inputs;
  const participant=p.trainingMentorship?.mentor??(job&&p.profession.mentorship?p.profession.p.mentor.actor:treatment?p.care.patientId:(conversation||careRequest)?p.social.npcId:null);
  const other=participant?s.actors[participant]:null,slot=participant?occupied?.get(participant):undefined;
@@ -5971,7 +5977,7 @@ function inspectLocalActionsPrepared(s,actorId,principal){
   options.push({targetId,intent,name:offered?.name??name,seconds:plan.action.seconds,mana:plan.action.cost,
    ...(observation||survey||contextualTask?{kind:observation?'observation':survey?'survey':'contextual-task',...(t.physical?.onFailure?{hazardous:true}:{}),...(t.opportunity?{closesAt:t.opportunity.closesAt}:{}),...(t.context.requirements?{requirements:structuredClone(t.context.requirements)}:{}),...(t.context.reward?{reward:structuredClone(t.context.reward)}:{}),...(t.affiliation?{institution:t.affiliation.id}:{})}:{}),
    ...(training?{kind:'training',technique:t.martialUse.technique,application:t.martialUse.application,intensity:t.martialTrial.intensity,...(t.physical?.onFailure?{hazardous:true}:{})}:{}),
-   ...(t.travel?{destination:t.travel.to}:{}),
+   ...(t.travel?{destination:t.travel.to,...(plan.travel?.journey?{journey:structuredClone(plan.travel.journey)}:{})}:{}),
    ...(t.goods?{quantity:t.goods.quantity,price:plan.goods?.quotedPrice??t.goods.price,...(lot?{lot}:{})}:{}),
    ...(t.profession?{profession:t.profession.profession,wage:t.profession.wage,fee:t.profession.fee}:{}),
   });
@@ -6137,7 +6143,7 @@ function viewPrepared(s,actorId,principal){
  const localSurveys=localSurveyOptions(s,actorId).filter(x=>!explorationReason(x.targetId,'attempt'));
  const passages=localPassageOptions(s,actorId).map(x=>{const reason=x.reason??explorationReason(x.targetId,'move');return reason?{...x,available:false,reason}:x;});
  const frontier=frontierOptions(s,actorId).filter(x=>!explorationReason(x.targetId,x.intent));
- return {revision:s.revision,time:s.time,...(body.system?{embodiedCapability:body}:{}),...(genesisRestoration.length?{genesisRestoration}:{}),...(inheritanceTraining.length?{inheritanceTraining}:{}),...(options.length?{combatOptions:options}:{}),...(recoveryOptions.length?{combatRecoveryOptions:recoveryOptions}:{}),...(durability.kinetic||durability.spiritual||durability.magical?{intrinsicDurability:durability}:{}),mana:a.mana,knowledge:[...a.knowledge],...(Object.hasOwn(a,"living")?{living:livingView(a.living,s),location:a.location,...careerView(s,actorId),...skillRecognitionView(s,actorId),...publishedRegisters(s,actorId),...assessmentView(s,actorId),...arenaView(s,actorId,targetId=>!planAction(s,{actorId,targetId,intent:'attempt'},principal).reason),...sponsorshipView(s,actorId),...circleView(s,actorId),...circleContestView(s,actorId),...goodsView(s,actorId),...fieldItemView(s,actorId),...organisationView(s,actorId),...politicsView(s,actorId),...justiceView(s,actorId),justiceOptions:justiceOptions(s,actorId,q=>!planAction(s,q,principal).reason),...eventView(s,actorId),...settlementView(s,actorId),...evolutionView(s,actorId),...instinctView(s,actorId),...fieldGuideView(s,actorId),...creatureTerritoryView(s,actorId),...dialogueView(s,actorId),...warfareView(s,actorId),...familyView(s,actorId),...lifecycleView(s,actorId),...divineView(s,actorId),...backgroundView(s,actorId),...immersionView(s,actorId),...martialView(s,actorId),...inheritanceView(s,actorId),...soulView(s,actorId),...nonemptyView('personalSoulExpressions',personalMethodView(s,actorId,'soul')),...arcaneView(s,actorId),...runicView(s,actorId),...dimensionalView(s,actorId),...nonemptyView('personalSpatialExpressions',personalMethodView(s,actorId,'dimensional')),...gateView(s,actorId),...transmutationView(s,actorId),...nonemptyView('personalGenesisExpressions',personalMethodView(s,actorId,'transmutation')),knownRealms:realmAtlasView(s,actorId),...nonemptyView('knownRifts',riftAtlasView(s,actorId)),...nonemptyView('researchOptions',researchOptions(s,actorId)),...nonemptyView('localSurveys',localSurveys),...nonemptyView('localPassages',passages),...nonemptyView('localNaturalRoutes',localNaturalRoutes(s,actorId,q=>!planAction(s,q,principal).reason)),...nonemptyView('frontierOptions',frontier),...nonemptyView('frontierEncounters',frontierEncounters(s,actorId)),...covenantView(s,actorId),...mysticismView(s,actorId),...godhoodView(s,actorId),...patronageView(s,actorId),...combatView(s,actorId),...nonemptyView('architectureWounds',architectureWoundView(s,actorId))}:{})};
+ return {revision:s.revision,time:s.time,...(body.system?{embodiedCapability:body}:{}),...(genesisRestoration.length?{genesisRestoration}:{}),...(inheritanceTraining.length?{inheritanceTraining}:{}),...(options.length?{combatOptions:options}:{}),...(recoveryOptions.length?{combatRecoveryOptions:recoveryOptions}:{}),...(durability.kinetic||durability.spiritual||durability.magical?{intrinsicDurability:durability}:{}),mana:a.mana,knowledge:[...a.knowledge],...(Object.hasOwn(a,"living")?{living:livingView(a.living,s),location:a.location,...careerView(s,actorId),...skillRecognitionView(s,actorId),...audienceReputationView(s,actorId),...publishedRegisters(s,actorId),...assessmentView(s,actorId),...arenaView(s,actorId,targetId=>!planAction(s,{actorId,targetId,intent:'attempt'},principal).reason),...sponsorshipView(s,actorId),...circleView(s,actorId),...circleContestView(s,actorId),...goodsView(s,actorId),...fieldItemView(s,actorId),...organisationView(s,actorId),...politicsView(s,actorId),...justiceView(s,actorId),justiceOptions:justiceOptions(s,actorId,q=>!planAction(s,q,principal).reason),...eventView(s,actorId),...settlementView(s,actorId),...evolutionView(s,actorId),...instinctView(s,actorId),...fieldGuideView(s,actorId),...creatureTerritoryView(s,actorId),...dialogueView(s,actorId),...warfareView(s,actorId),...familyView(s,actorId),...lifecycleView(s,actorId),...divineView(s,actorId),...backgroundView(s,actorId),...immersionView(s,actorId),...martialView(s,actorId),...inheritanceView(s,actorId),...soulView(s,actorId),...nonemptyView('personalSoulExpressions',personalMethodView(s,actorId,'soul')),...arcaneView(s,actorId),...runicView(s,actorId),...dimensionalView(s,actorId),...nonemptyView('personalSpatialExpressions',personalMethodView(s,actorId,'dimensional')),...gateView(s,actorId),...transmutationView(s,actorId),...nonemptyView('personalGenesisExpressions',personalMethodView(s,actorId,'transmutation')),knownRealms:realmAtlasView(s,actorId),...nonemptyView('knownRifts',riftAtlasView(s,actorId)),...nonemptyView('researchOptions',researchOptions(s,actorId)),...nonemptyView('localSurveys',localSurveys),...nonemptyView('localPassages',passages),...nonemptyView('journeyOptions',journeyOptions(s,actorId,targetId=>explorationReason(targetId,'move'))),...nonemptyView('localNaturalRoutes',localNaturalRoutes(s,actorId,q=>!planAction(s,q,principal).reason)),...nonemptyView('frontierOptions',frontier),...nonemptyView('frontierEncounters',frontierEncounters(s,actorId)),...covenantView(s,actorId),...mysticismView(s,actorId),...godhoodView(s,actorId),...patronageView(s,actorId),...combatView(s,actorId),...nonemptyView('architectureWounds',architectureWoundView(s,actorId))}:{})};
 }
 
  // One validated read for the gameplay host. The component inspectors keep

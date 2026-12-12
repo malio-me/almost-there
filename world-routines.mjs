@@ -1,4 +1,5 @@
 import {validNaturalRequirement} from './species.mjs';
+import {willingIllicitService} from './illicit-service.mjs';
 import {prepareGateTravel} from './dimensional-infrastructure.mjs';
 import {estateIntents} from './lifecycle.mjs';
 import {politicalIntents,politicalOpportunityAllowed,prepareTreatyAccess} from './politics.mjs';
@@ -14,7 +15,7 @@ const intents=()=>['attempt','practice','demonstrate','awaken','rest','treat','i
 export function validateWorldTarget(t,s){
  if(Object.hasOwn(t,'travel')){
   const r=t.travel;
-  if(!rec(r)||!id(r.to)||r.to===t.location||!uint(r.cost)||!uint(r.seconds)||!r.seconds||r.concealed!==undefined&&typeof r.concealed!=='boolean'||r.requiresCompletion!==undefined&&(!id(r.requiresCompletion)||!validRouteCompletion(s,t))||r.knowledge!==undefined&&!label(r.knowledge)||r.rift!==undefined&&(!id(r.rift)||!validNaturalPassage(s,t))||r.requires!==undefined&&!tags(r.requires)||r.natural!==undefined&&(!tags(r.natural)||!r.natural.length||!r.natural.every(validNaturalRequirement))||['physical','healthCare','nativePractice','nativeChallenge','social','opportunity','profession','goods','organisation','political'].some(k=>Object.hasOwn(t,k)))throw Error('invalid travel route');
+  if(!rec(r)||!id(r.to)||r.to===t.location||!uint(r.cost)||!uint(r.seconds)||!r.seconds||r.concealed!==undefined&&typeof r.concealed!=='boolean'||r.journey!==undefined&&!validJourney(s,t)||r.requiresCompletion!==undefined&&(!id(r.requiresCompletion)||!validRouteCompletion(s,t))||r.knowledge!==undefined&&!label(r.knowledge)||r.rift!==undefined&&(!id(r.rift)||!validNaturalPassage(s,t))||r.requires!==undefined&&!tags(r.requires)||r.natural!==undefined&&(!tags(r.natural)||!r.natural.length||!r.natural.every(validNaturalRequirement))||['physical','healthCare','nativePractice','nativeChallenge','social','opportunity','profession','goods','organisation','political'].some(k=>Object.hasOwn(t,k)))throw Error('invalid travel route');
  }
  if(Object.hasOwn(t,'opportunity')){
   const o=t.opportunity;
@@ -34,26 +35,29 @@ export function opportunityAvailable(s,a,t){const o=t.opportunity;return !!o&&o.
 // explicit goal remains possible; this is only autonomous opportunity uptake.
 function unlawfulOpportunityAllowed(s,a,id,t){
  if(!t.goods?.theft)return true;
- const p=a.agency.personality,law=s.justiceLaws?.[s.justiceActions?.[id]?.law];
- const known=!!law&&a.knowledge.includes(law.fact);
- // Do not infer loyalty to an arbitrary organisation leader.
- return s.actors[t.goods.theft.actor]===a&&p.ambition>=p.compassion+Math.floor(p.caution*(known?1:0.5));
+ return willingIllicitService(s,a,id,t);
 }
 export function opportunityGoals(s,a){return Object.entries(s.targets).filter(([id,t])=>opportunityAvailable(s,a,t)&&politicalOpportunityAllowed(s,a,t)&&unlawfulOpportunityAllowed(s,a,id,t)&&!a.agency.goals.some(g=>g.targetId===id&&g.intent===t.opportunity.intent)).map(([targetId,t])=>({id:targetId,source:'opportunity',targetId,intent:t.opportunity.intent,motive:t.opportunity.motive,priority:t.opportunity.priority,repeat:true,done:false}));}
-import {prepareTravel,prepareManifestedTravel,validNaturalPassage,validRouteCompletion} from './travel-law.mjs';
+import {prepareTravel,prepareManifestedTravel,validNaturalPassage,validRouteCompletion,validJourney} from './travel-law.mjs';
 export {prepareTravel};
 // Reverse shortest-time distances over known, presently affordable routes.
 // Every executed leg is independently checked again; no speculative movement.
-export function routeToward(s,a,destination){
+export function routeToward(s,a,destination,{provisionPreview=false}={}){
  if(a.location===destination)return [];
- const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a);const routes=Object.entries(s.targets).filter(([,t])=>t.travel&&(!t.treatyAccess||actorId&&!prepareTreatyAccess(s,t,actorId)?.reason)&&(!t.beastUtility||t.beastUtility.actor===actorId)&&(!t.wildlifeInstinct||t.wildlifeInstinct.actor===actorId)&&t.travel.cost<=a.mana&&!prepareManifestedTravel(a,t,s).reason&&(!t.dimensionalGateAccess||actorId&&a.location===t.location&&!prepareGateTravel(s,actorId,t)?.reason));
+ const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a),durations=new Map();
+ const routes=Object.entries(s.targets).filter(([,t])=>{
+  if(!t.travel||provisionPreview&&t.secret||t.treatyAccess&&(!actorId||prepareTreatyAccess(s,t,actorId)?.reason)||t.beastUtility&&t.beastUtility.actor!==actorId||t.wildlifeInstinct&&t.wildlifeInstinct.actor!==actorId||t.travel.cost>a.mana||t.dimensionalGateAccess&&(!actorId||a.location!==t.location||prepareGateTravel(s,actorId,t)?.reason))return false;
+  const p=prepareManifestedTravel(a,t,s,{provisionPreview});if(p.reason)return false;
+  durations.set(t,p.action.seconds);return true;
+ });
+ const duration=t=>durations.get(t);
  const dist=new Map([[destination,0]]);
  for(let i=0;i<routes.length;i++){
   let changed=false;
-  for(const [,t] of routes){const d=dist.get(t.travel.to);if(d===undefined||d>Number.MAX_SAFE_INTEGER-t.travel.seconds)continue;const v=d+t.travel.seconds;if(v<(dist.get(t.location)??Infinity)){dist.set(t.location,v);changed=true;}}
+  for(const [,t] of routes){const d=dist.get(t.travel.to);if(d===undefined||d>Number.MAX_SAFE_INTEGER-duration(t))continue;const v=d+duration(t);if(v<(dist.get(t.location)??Infinity)){dist.set(t.location,v);changed=true;}}
   if(!changed)break;
  }
- return routes.filter(([,t])=>t.location===a.location&&dist.has(t.travel.to)&&dist.get(t.travel.to)<dist.get(a.location)).sort(([i,x],[j,y])=>x.travel.seconds+dist.get(x.travel.to)-(y.travel.seconds+dist.get(y.travel.to))||(i<j?-1:i>j?1:0)).map(([id])=>id);
+ return routes.filter(([,t])=>t.location===a.location&&dist.has(t.travel.to)&&dist.get(t.travel.to)<dist.get(a.location)).sort(([i,x],[j,y])=>duration(x)+dist.get(x.travel.to)-(duration(y)+dist.get(y.travel.to))||(i<j?-1:i>j?1:0)).map(([id])=>id);
 }
 export function achieved(result){return result.success&&(!result.social||['welcomed','shared','accepted'].includes(result.social.outcome));}
 export function due(a,time){return !a.agency.routine||a.agency.routine.nextAt<=time;}

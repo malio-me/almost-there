@@ -681,3 +681,35 @@ test('direct local negotiated goods exchanges and gifts use real personal stock 
  const empty=structuredClone(s);delete empty.goods.stocks.b;
  const delivered=dialogue(empty,{...terms,price:0});assert.equal(delivered.result.social.outcome,'accepted');assert.deepEqual(delivered.state.goods.stocks.b,{ore:2});validate(delivered.state);
 });
+
+ test('DA-04 explicitly language-bound discourse requires both speakers to understand, without restricting ordinary greetings',()=>{
+ let s=setup();s.economy={balances:{a:10,b:10},professions:{linguistics:{skills:['old-speech','old-script'],qualifications:[],levels:[{cp:0,title:'Linguist'}]}}};
+ const career=skill=>({linguistics:{cp:0,skills:[skill],qualifications:[],reputation:0}});s.targets['public-fact'].social.language={profession:'linguistics',mastery:{'old-speech':10}};s.actors.a.career=career('old-script');s.actors.b.career=career('old-speech');
+ reject(s,'interact','public-fact','language-comprehension');const hello=act(s,'interact','greet');assert.equal(hello.result.status,'committed');s=hello.state;
+ s.actors.a.career=career('old-speech');s.actors.b.career=career('old-script');reject(s,'interact','public-fact','language-comprehension');s.actors.b.career=career('old-speech');
+ const shared=act(s,'interact','public-fact');assert.equal(shared.result.status,'committed');assert.ok(shared.state.actors.a.knowledge.includes('public-fact'));assert.deepEqual(shared.state.actors.a.career,s.actors.a.career);validate(shared.state);
+ });
+
+ test('DA-04 interpreter requires independent willingness, presence, bridge competence and shareable source knowledge',()=>{
+ let s=setup();s.actors.c=structuredClone(s.actors.b);s.actors.c.living=ordinaryHuman('Interpreter');s.actors.c.knowledge=[];s.actors.c.agency.goals=[];s.actors.c.agency.shareable=[];s.actors.c.agency.relationships={a:relation(50)};s.economy={balances:{a:10,b:10,c:10},professions:{linguistics:{skills:['old-speech','trade-speech'],qualifications:[],levels:[{cp:0,title:'Linguist'}]}}};
+ const career=skills=>({linguistics:{cp:0,skills,qualifications:[],reputation:0}});s.actors.a.career=career(['trade-speech']);s.actors.b.career=career(['old-speech']);s.actors.c.career=career(['old-speech','trade-speech']);
+ s.world={gm:'gm',entities:{archive:{kind:'archive',name:'Archive',summary:'Local archive',links:[],revision:0}},facts:{'fact-service':{entityId:'archive',kind:'fact',discovery:'narrative',text:'Interpreter service',revision:0}}};s.actors.a.knowledge.push('fact-service');
+ s.targets.mediated={location:'yard',progress:0,social:{npc:'b',kind:'request-knowledge',topic:'public-fact',seconds:6,language:{profession:'linguistics',mastery:{'old-speech':10}},interpreter:{actor:'c',notice:'fact-service',bridge:{profession:'linguistics',mastery:{'trade-speech':10}}}}};
+ let absent=structuredClone(s);absent.actors.c.location='field';reject(absent,'interact','mediated','interpreter-unavailable');
+ let unskilled=structuredClone(s);unskilled.actors.c.career=career(['trade-speech']);reject(unskilled,'interact','mediated','language-comprehension');
+ let reluctant=structuredClone(s);reluctant.actors.c.agency.relationships.a=relation(-100);let declined=act(reluctant,'interact','mediated');assert.equal(declined.result.social.interpreter.accepted,false);assert.ok(!declined.state.actors.a.knowledge.includes('public-fact'));assert.equal(declined.state.actors.b.agency.memory.length,0);
+ let privateSource=structuredClone(s);privateSource.targets.mediated.social.topic='private-fact';let withheld=act(privateSource,'interact','mediated');assert.equal(withheld.result.social.outcome,'declined');assert.ok(!withheld.state.actors.a.knowledge.includes('private-fact'));
+ const request=q(s,'interact','mediated'),result=resolve(s,request,'player');assert.equal(result.result.status,'committed',JSON.stringify(result.result));assert.equal(result.result.social.outcome,'shared');assert.equal(result.state.time,s.time+6);assert.ok(result.state.actors.a.knowledge.includes('public-fact'));assert.ok(result.state.actors.c.knowledge.includes('public-fact'));assert.equal(result.state.actors.c.agency.memory.at(-1).outcome,'interpreted');assert.deepEqual(resolve(result.state,request,'player').result,result.result);validate(result.state);
+ });
+
+test('DA-08 disclosed audience reputation changes greetings without global fame or automatic consent',()=>{
+ const s=setup();s.actors.b.agency.personality.sociability=25;s.actors.b.agency.relationships.a=relation(0);
+ s.world={gm:'gm',entities:{yard:{kind:'settlement',name:'Yard',summary:'A local settlement.',links:[],revision:0},guild:{kind:'organisation',name:'Distant guild',summary:'Another audience.',links:[],revision:0},person:{kind:'person',name:'Player',summary:'Known individual.',links:[{kind:'actor',id:'a'}],revision:0}},facts:{}};
+ const facts={'fact-local-repute':{entityId:'person',kind:'belief',discovery:'narrative',text:'Locals distrust this person.',audienceReputation:{actor:'a',audience:'yard',attitude:'distrusted'}},'fact-distant-repute':{entityId:'person',kind:'belief',discovery:'narrative',text:'The distant guild esteems this person.',audienceReputation:{actor:'a',audience:'guild',attitude:'esteemed'}}};
+ const reg=resolve(s,{requestId:'reputation-register',campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-register',inputs:{facts}},'gm');assert.equal(reg.result.status,'committed',JSON.stringify(reg.result));
+ const base=reg.state;assert.equal(act(base,'interact','greet').result.social.outcome,'welcomed');assert.equal(view(base,'a','player').audienceReputation,undefined);
+ const known=structuredClone(base);known.actors.b.knowledge.push('fact-local-repute','fact-distant-repute');validate(known);
+ const cold=act(known,'interact','greet');assert.equal(cold.result.social.outcome,'reserved');assert.equal(cold.state.actors.b.agency.relationships.a.trust,0);assert.equal(view(cold.state,'a','player').audienceReputation,undefined);
+ const reveal=resolve(cold.state,{requestId:'reputation-reveal',campaignId:s.campaignId,expectedRevision:cold.state.revision,rulesVersion:s.rulesVersion,intent:'gm-reveal',inputs:{actorId:'a',facts:Object.keys(facts)}},'gm');assert.equal(reveal.result.status,'committed',JSON.stringify(reveal.result));
+ assert.equal(view(reveal.state,'a','player').audienceReputation.length,2);assert.equal(act(reveal.state,'request-care','clinic').result.social.outcome,'declined');assert.deepEqual(decode(JSON.stringify(reveal.state),s.campaignId),reveal.state);
+});

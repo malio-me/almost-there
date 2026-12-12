@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {facilityOwner} from './facility-title.mjs';
-import {advanceMastery,eligibleSpecialisation,validCreationSpecialisation,validRecognition,meetsRecognition,professionalPrecision} from './professions.mjs';
+import {advanceMastery,eligibleSpecialisation,validCreationSpecialisation,validRecognition,meetsRecognition,professionalPrecision,validLanguageRequirement,languageReady} from './professions.mjs';
 import {validConvergence,nativeCreationReady,contributorMatches,creationContributors,validContributorRecord,validNativeWorkRecord} from './creation-convergence.mjs';
 import {validDistinction} from './artisan-distinction.mjs';
 import {validEquipmentDesign,equipmentCondition} from './crafted-equipment.mjs';
@@ -138,7 +138,7 @@ export function validateCreation(s,r){
   // grant of native mastery. The subject grade is authored independently
   // of the physical substrate; workmanship limits the realised grade.
   const facts=x=>Array.isArray(x)&&x.length<=32&&new Set(x).size===x.length&&x.every(k=>own(s.world?.facts,k));
-  if(process||d.equipment||d.medicine||!['book','manuscript','manual'].includes(kind)||!only(b,['facts','requiresKnowledge','subjectGrade','seconds'])||!facts(b.facts)||!b.facts.length||!facts(b.requiresKnowledge)||b.facts.some(k=>b.requiresKnowledge.includes(k))||!int(b.subjectGrade,1)||!int(b.seconds,1,86400))throw Error('invalid manuscript design');
+  if(process||d.equipment||d.medicine||!['book','manuscript','manual'].includes(kind)||!only(b,['facts','requiresKnowledge','subjectGrade','seconds','language'])||b.language!==undefined&&!validLanguageRequirement(s,b.language)||!facts(b.facts)||!b.facts.length||!facts(b.requiresKnowledge)||b.facts.some(k=>b.requiresKnowledge.includes(k))||!int(b.subjectGrade,1)||!int(b.seconds,1,86400))throw Error('invalid manuscript design');
  }
  if(d.recognition!==undefined&&!validRecognition(profession,d.recognition))throw Error('invalid creation recognition');
  if(!validDistinction(d))throw Error('invalid creation distinction');
@@ -237,6 +237,7 @@ export function prepareCreation(s,a,recipe,stockOwner=a,selected=resolveCreation
  if(Object.entries(selected.selection).some(([slot,k])=>(abstractSlot(design,slot)||slot!==k)&&Object.values(s.goods.items[k].appraisal??{}).some(f=>!actor.knowledge.includes(f))))return {reason:'material-unappraised'};
  if(d.knowledge?.some(k=>!actor.knowledge.includes(k))||d.skills.some(k=>!career?.skills.includes(k)))return {reason:'professional-capability'};
  if(d.manuscript&&[...d.manuscript.facts,...d.manuscript.requiresKnowledge].some(k=>!actor.knowledge.includes(k)))return {reason:'manuscript-knowledge'};
+ if(d.manuscript&&!languageReady(actor,d.manuscript.language))return {reason:'manuscript-comprehension'};
  if(!Number.isSafeInteger(s.revision+1)||own(s.goods.items,`crafted-${s.revision+1}`)||d.process?.residue&&own(s.goods.items,`crafted-${s.revision+1}-residue`))return {reason:'creation-identity'};
  const profession=s.economy.professions[d.profession],specialisation=d.specialisation===undefined?null:eligibleSpecialisation(actor,profession,career,d.specialisation);
  if(d.specialisation!==undefined&&!specialisation)return {reason:'professional-capability'};

@@ -629,10 +629,10 @@ test('a prospective scholar starts with an actual public training opportunity ra
 import {inspectWindows,reconcileWindows,prepare as prepareWindowAction} from './bridge.mjs';
 test('fresh-world system windows reflect actual health, opening funds and confirmed purchases without hidden world state',()=>{
  const s=start(),snapshot={revision:'opening',text:JSON.stringify(s)},status=inspectWindows(snapshot,s.campaignId,'player','a'),character=status.windows.find(x=>x.kind==='character');
- assert.equal(character.title,'Mira');assert.equal(character.rows.find(x=>x.label==='Coins').value,12);assert.equal(character.meters[0].current,s.actors.a.living.health.hp);assert.ok(!status.windows.some(x=>x.kind==='arcane'));assert.ok(!JSON.stringify(status).includes('fact-aurevane-ancestral-archive'));
+ assert.equal(character.title,'Mira');assert.equal(character.rows.find(x=>x.label==='Coins').value,'12 copper');assert.equal(character.meters[0].current,s.actors.a.living.health.hp);assert.ok(!status.windows.some(x=>x.kind==='arcane'));assert.ok(!JSON.stringify(status).includes('fact-aurevane-ancestral-archive'));
  const q=req(s,'buy','grain-road-buy'),p=prepareWindowAction(snapshot,q,'player');assert.equal(p.kind,'write');
- const latest={revision:'purchase',text:p.after},notice=reconcileWindows(latest,q,'player'),inventory=notice.windows.find(x=>x.kind==='inventory-change');assert.equal(inventory.rows.find(x=>x.label==='Coins').value,'-3');assert.equal(inventory.rows.find(x=>x.label==='highmere grain').value,'+2');
- const updated=inspectWindows(latest,s.campaignId,'player','a');assert.equal(updated.windows.find(x=>x.kind==='character').rows.find(x=>x.label==='Coins').value,9);assert.equal(updated.windows.find(x=>x.kind==='inventory').rows[0].value,2);assert.deepEqual(reconcileWindows(latest,q,'player'),notice);
+ const latest={revision:'purchase',text:p.after},notice=reconcileWindows(latest,q,'player'),inventory=notice.windows.find(x=>x.kind==='inventory-change');assert.equal(inventory.rows.find(x=>x.label==='Coins').value,'−3 copper');assert.equal(inventory.rows.find(x=>x.label==='highmere grain').value,'+2');
+ const updated=inspectWindows(latest,s.campaignId,'player','a');assert.equal(updated.windows.find(x=>x.kind==='character').rows.find(x=>x.label==='Coins').value,'9 copper');assert.equal(updated.windows.find(x=>x.kind==='inventory').rows[0].value,2);assert.deepEqual(reconcileWindows(latest,q,'player'),notice);
 });
 
 import {prepareGameplay,reconcileGameplay,inspectGameplay,inspectLocalGameplay,inspectInstitutions,executeGameplay,inspectProgression} from './gameplay.mjs';
@@ -1048,4 +1048,68 @@ test('world-first opening retains a GM-filled history before any character ident
  const localResident=finishStartingWorld(expanded.draft,{playerName:'Settlement resident',region:'valedorn',location:place,playerAge:21,creation:{origin:'commoner',race:'human',family:'none',discipline:'none'}});
  assert.equal(localResident.actors.a.location,place);assert.ok(localResident.actors.a.knowledge.includes(record.fact));assert.ok(localResident.actors.a.knowledge.includes('fact-valedorn-public'));assert.deepEqual(localResident.goods.stocks[record.shop],expanded.draft.state.goods.stocks[record.shop]);assert.equal(localResident.economy.balances[record.shop],expanded.draft.state.economy.balances[record.shop]);assert.deepEqual(localResident.expandedSettlements[place],record);validate(localResident);
  assert.throws(()=>finishStartingWorld(expanded.draft,{playerName:'Wrong region',region:'lythria',location:place,playerAge:21,creation:{origin:'commoner',race:'human',family:'none'}}),/compatible established settlement/);
+});
+
+test('copper genesis separates ordinary purchasing power from institutional capital and premium goods',()=>{
+ const s=start();assert.equal(s.economy.currencyUnit,'copper');assert.equal(s.economy.balances.a,12);
+ assert.equal(s.economy.balances.valedorn+(s.economy.militaryFunds?.valedorn??0),100000);assert.equal(s.economy.balances['valedorn-academy'],2000);
+ const houses=Object.keys(s.organisations).filter(id=>s.world.entities[id]?.kind==='noble-house');assert.ok(houses.length);for(const id of houses)assert.equal(s.economy.balances[id],10000);
+ assert.equal(s.targets['buy-iron-training-weights'].goods.price,30);assert.equal(s.targets['buy-fine-steel-sword'].goods.price,250);assert.equal(s.targets['buy-exceptional-aether-crystal'].goods.price,15000);
+ const q=req(s,'buy','buy-iron-training-weights');assert.equal(resolve(s,q,'player').result.reason,'funds');
+ assert.deepEqual(s.targets['grain-road-buy'].goods.market.seasonPercent,{winter:125,autumn:80});
+ const food=s.targets['grain-road-buy'].goods.price,work=s.targets['power-bridgewardens-assignment'].profession.wage;assert.equal(food,3);assert.equal(work,3);assert.ok(s.organisations['asteria-academy'].academy.tuition>s.organisations['lythria-academy'].academy.tuition);
+});
+
+ test('DA-04 public education earns script and specialist vocabulary before an actual ancient inscription can be translated',()=>{
+ let s=start();const act=(intent,targetId)=>{const q=req(s,intent,targetId),r=resolve(s,q,'player');if(r.result.status==='committed'){s=r.state;assert.deepEqual(resolve(s,q,'player').result,r.result);}return r.result;};
+ assert.equal(act('attempt','old-imperial-notice').success,true);const target='translate-old-imperial-inscription',fact='fact-old-imperial-translation';
+ assert.equal(act('attempt',target).reason,'language-comprehension');assert.ok(!s.actors.a.knowledge.includes(fact));
+ assert.equal(act('apprentice','study-old-imperial-speech').success,true);assert.equal(act('attempt',target).reason,'language-comprehension');
+ assert.equal(act('apprentice','study-old-imperial-script').success,true);assert.equal(act('attempt',target).reason,'language-comprehension');
+ assert.equal(act('apprentice','study-hydraulic-terminology').success,true);assert.equal(view(s,'a','player').researchOptions.find(x=>x.targetId===target).languageReady,true);
+ const before=s.time;assert.equal(act('attempt',target).success,true);assert.equal(s.time,before+600);assert.ok(s.actors.a.knowledge.includes(fact));assert.equal(act('attempt',target).reason,'already-researched');validate(s);
+ });
+
+ test('DA-05 opening expedition supplies are available through actual market purchases',()=>{
+ let s=start();const act=(intent,targetId)=>{const q=req(s,intent,targetId),r=resolve(s,q,'player');assert.equal(r.result.status,'committed',JSON.stringify(r.result));s=r.state;return r.result;};
+ for(const item of ['trail-rations','drinking-water'])for(let i=0;i<2;i++)act('buy','buy-valedorn-'+item);
+ act('buy','buy-valedorn-field-shelter');act('move','road-valedorn-ruin');act('attempt','notice-highmere-survey-route');
+ assert.equal(view(s,'a','player').journeyOptions[0].available,true);const r=act('move','highmere-survey-out');assert.equal(r.movement.journey.sheltered,true);assert.equal(s.actors.a.location,'highmere-survey-camp');assert.equal(s.goods.stocks.a['trail-rations'],undefined);assert.equal(view(s,'a','player').journeyOptions[0].available,false);validate(s);
+ });
+
+test('DA-11 a term may contain separately earned and independently published subject examinations',async()=>{
+ const {academicGoals}=await import('./academy-assessments.mjs');
+ let s=start('asteria'),a='asteria-student-3';
+ const turn=(targetId,intent)=>{s.actors[a].agency.goals=[{id:'term-study',intent,targetId,motive:'growth',priority:100,repeat:false,done:false}];const q={...req(s,'npc-turn',a),actorId:a},r=resolve(s,q,'world');assert.equal(r.result.success,true,JSON.stringify(r.result));s=r.state;validate(s);return r.result;};
+ s.time=3600;turn('asteria-research-apprentice','apprentice');clock(s,86400);
+ const original=s.targets['asteria-research-exam'];
+ for(const track of ['theory','application']){
+  const qualification='term-'+track;s.economy.professions.scholarship.qualifications.push(qualification);
+  const x=structuredClone(original);x.profession.qualification=qualification;x.profession.assessment={...x.profession.assessment,track,...(track==='theory'?{cohort:{name:'foundation-cohort',joinedFrom:s.organisations['asteria-academy'].members[a].joinedAt,joinedThrough:s.organisations['asteria-academy'].members[a].joinedAt}}:{})};s.targets[qualification]=x;
+ }
+ s.actors[a].agency.goals=[];assert.ok(academicGoals(s,a).some(g=>g.targetId==='term-theory'));
+ const late=structuredClone(s);late.organisations['asteria-academy'].members[a].joinedAt=late.revision;assert.equal(academicGoals(late,a).some(g=>g.targetId==='term-theory'),false);
+ assert.equal(turn('term-theory','qualify').occupation.assessment.track,'theory');
+ clock(s,86400*2);assert.equal(turn('term-application','qualify').occupation.assessment.track,'application');
+ const v=view(s,a,'world');assert.deepEqual(v.academicAssessments.map(x=>x.track),['theory','application']);
+ assert.equal(v.academicBoards.find(x=>x.track==='theory').entries[0].actor,a);assert.equal(v.academicBoards.find(x=>x.track==='theory').cohort,'foundation-cohort');
+ assert.equal(v.academicBoards.find(x=>x.track==='application').entries[0].score,40);
+ assert.equal(v.academicBoards.find(x=>!x.track).entries.length,0);
+ assert.equal(view(s,'a','player').academicBoards,undefined);
+ const bad=structuredClone(s);Object.values(bad.academicAssessments)[0].track='invented';assert.throws(()=>validate(bad),/invalid academic assessment record/);
+});
+
+test('DA-11 academic sponsorship requires the earned subject result in addition to agreed standing',()=>{
+ let s=start('valedorn'),id='valedorn-grant-independent',x=s.academySponsorships[id],a=x.student;
+ const exam=structuredClone(s.targets['valedorn-research-exam']);exam.profession.assessment={...exam.profession.assessment,track:'funded-research'};
+ exam.profession.qualification='funded-research';s.economy.professions.scholarship.qualifications.push('funded-research');s.targets['funded-research']=exam;
+ x.academicMilestone={edition:exam.profession.assessment.edition,track:'funded-research',minimumScore:25};
+ const turn=(actor,intent,targetId)=>{s.time=Math.max(3600,s.time,s.actors[actor].agency.routine.nextAt);isolateRecruitment(s,actor);s.actors[actor].agency.goals=[{id:'grant-test',intent,targetId,motive:'growth',priority:100,repeat:false,done:false}];const r=resolve(s,{...req(s,'npc-turn',actor),actorId:actor},'world');assert.equal(r.result.status,'committed',JSON.stringify(r.result));assert.equal(r.result.success,true,JSON.stringify(r.result));s=r.state;validate(s);return r.result;};
+ turn(a,'work','valedorn-study-duty');turn(x.issuer,'attempt',x.actions.issue);turn(a,'attempt',x.actions.accept);
+ for(let i=0;i<3;i++)turn(a,'work','valedorn-study-duty');
+ assertBlockedSponsorship(s,a,x.actions.claim,'sponsorship-milestone');
+ turn(a,'apprentice','valedorn-research-apprentice');clock(s,86400*2);const result=turn(a,'qualify','funded-research');assert.ok(result.occupation.assessment.score>=25);
+ assert.equal(view(s,a,'world').sponsorships.find(v=>v.id===id).academicMilestoneMet,true);
+ const before=s.economy.balances[a],paid=turn(a,'attempt',x.actions.claim);assert.equal(paid.sponsorship.amount,10);assert.equal(s.economy.balances[a],before+10);assert.ok(paid.sponsorship.academicReceipt);
+ assertBlockedSponsorship(s,a,x.actions.claim,'sponsorship-unavailable');
 });

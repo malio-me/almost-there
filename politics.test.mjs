@@ -322,8 +322,8 @@ test('earned institutional recognition is issued by an independent authority and
 });
 
 
-test('public institutional competition requires voluntary entry and actual completed objectives; winner receives one treasury prize',()=>{
- let s=joined();
+for(const copper of [false,true])test('public institutional competition requires voluntary entry and actual completed objectives; winner receives one treasury prize'+(copper?' (funded copper escrow)':''),()=>{
+ let s=joined();if(copper)s.economy.currencyUnit='copper';
  const reg=author(s,{entities:{crown:{kind:'kingdom',name:'Local Crown',summary:'Public commission authority',links:[]}},actors:{regent:npc('Crown Regent')},accounts:['crown'],organisations:{crown:institution('regent')},facts:{'fact-crown-contest':{entityId:'crown',text:'Public research competition terms.',kind:'fact',discovery:'narrative'}},targets:{westObjective:target('west','set-objective',{objective:'research',description:'Complete research',required:2})}});
  assert.equal(reg.result.status,'committed',JSON.stringify(reg.result));s=reg.state;s.economy.balances.crown=20;
  s=npcStep(s,'b','set-objective','objective');s=npcStep(s,'c','set-objective','westObjective');
@@ -331,6 +331,7 @@ test('public institutional competition requires voluntary entry and actual compl
  assert.equal(setup.result.status,'committed',JSON.stringify(setup.result));s=setup.state;
  for(const a of ['a','b','c','regent']){const r=resolve(s,{requestId:'contest-notice-'+a,campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-reveal',inputs:{actorId:a,facts:['fact-crown-contest']}},'gm');assert.equal(r.result.status,'committed');s=r.state;}
  s=npcStep(s,'regent','open-institutional-contract','openContest');
+ assert.equal(s.economy.balances.crown,copper?15:20);if(copper){assert.equal(s.politics.contracts['research-prize'].escrow,5);assert.equal(view(s,'regent','world').institutionalContracts[0].projectFunds,5);assert.equal(view(s,'a','player').institutionalContracts[0].projectFunds,undefined);}
  const key='research-prize',control=(org,kind)=>Object.keys(s.targets).find(k=>s.targets[k].political?.contract===key&&s.targets[k].political.org===org&&s.targets[k].political.kind===kind);
  assert.equal(view(s,'a','player').institutionalContracts[0].status,'scheduled');
  const eastEnter=control('east','enter-institutional-contract'),westEnter=control('west','enter-institutional-contract'),claim=control('east','claim-institutional-contract');
@@ -339,13 +340,14 @@ test('public institutional competition requires voluntary entry and actual compl
  const early=turn(s,'b','practice','eastWork');assert.equal(early.result.reason,'no-feasible-goal');assert.equal(s.organisations.east.objectives.research.progress,0);
  s=step(s,'attempt','waitContest');assert.equal(view(s,'a','player').institutionalContracts[0].status,'open');
  let late=structuredClone(s);const lateSetup=author(late,{targets:{waitClose:{location:'yard',progress:0,context:{actorId:'a',description:'Wait until just before closing',dc:1,cost:0,seconds:late.politics.contracts[key].closesAt-late.time-1,uses:1,requiresKnowledge:[],successFacts:[]}}}});assert.equal(lateSetup.result.status,'committed',JSON.stringify(lateSetup.result));late=step(lateSetup.state,'attempt','waitClose');assert.equal(turn(late,'b','practice','eastWork').result.reason,'no-feasible-goal');assert.equal(late.organisations.east.objectives.research.progress,0);
+ if(copper){const timeout=author(late,{targets:{expireContest:{location:'yard',progress:0,context:{actorId:'a',description:'Wait until the contest expires',dc:1,cost:0,seconds:2,uses:1,requiresKnowledge:[],successFacts:[]}}}});assert.equal(timeout.result.status,'committed');late=step(timeout.state,'attempt','expireContest');assert.equal(late.politics.contracts[key].escrow,0);assert.equal(late.economy.balances.crown,20);validate(late);}
  s=npcStep(s,'b','practice','eastWork');assert.equal(s.politics.contracts[key].finish.institution,'east');validate(s);
  s=npcStep(s,'c','practice','westWork');assert.equal(s.politics.contracts[key].finish.institution,'east');
  const entries=view(s,'a','player').institutionalContracts[0].entries;assert.equal(entries.find(x=>x.institution==='east').progress,2);assert.equal(Object.hasOwn(entries.find(x=>x.institution==='west'),'progress'),false);
  assert.equal(turn(s,'c','claim-institutional-contract',control('west','claim-institutional-contract')).result.reason,'no-feasible-goal');
  const prior=s.economy.balances.east;
  const paid=turn(s,'b','claim-institutional-contract',claim);assert.equal(paid.result.status,'committed',JSON.stringify(paid.result));s=paid.state;validate(s);
- assert.equal(s.economy.balances.crown,15);assert.equal(s.economy.balances.east,prior+5);assert.equal(view(s,'a','player').institutionalContracts[0].status,'paid');assert.equal(turn(s,'b','claim-institutional-contract',claim).result.reason,'no-feasible-goal');assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
+ assert.equal(s.economy.balances.crown,15);if(copper)assert.equal(s.politics.contracts[key].escrow,0);assert.equal(s.economy.balances.east,prior+5);assert.equal(view(s,'a','player').institutionalContracts[0].status,'paid');assert.equal(turn(s,'b','claim-institutional-contract',claim).result.reason,'no-feasible-goal');assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
 });
 
 
@@ -858,4 +860,50 @@ test('a change of territorial control preserves civilian recovery needs and allo
  assert.equal(eventView(s,'b').worldEvents[0].response,'newRepair');assert.ok(eventGoals(s,s.actors.b).some(g=>g.targetId==='newRepair'));assert.equal(eventView(s,'a').worldEvents,undefined);
  s.actors.b.agency.goals=[];s.actors.b.agency.routine.nextAt=s.time;const request=req(s,'npc-turn','b','b'),out=resolve(s,request,'world');assert.equal(out.result.status,'committed',JSON.stringify(out.result));assert.equal(out.result.npcAction.targetId,'newRepair');s=out.state;
  assert.equal(s.worldEvents.recovery.status,'resolved');assert.equal(s.worldEvents.recovery.actor,'b');assert.equal(s.goods.stocks.east.timber,undefined);assert.equal(s.goods.stocks.west.timber,10);assert.equal(s.civilianSettlements.town.infrastructure,90);assert.equal(s.civilianSettlements.town.displaced,10);assert.equal(s.civilianSettlements.town.governance.confidence.east,40);assert.equal(s.civilianSettlements.town.governance.confidence.west,oldConfidence);assert.deepEqual(resolve(s,request,'world').result,out.result);validate(s);
+});
+
+test('copper formation registered during play requires appropriation and separates command from treasury',()=>{
+ let s=joined();s.economy.currencyUnit='copper';s.economy.balances.east=200;
+ s.organisations.east.roles.command={title:'Commander',rank:1,permissions:['command']};s.organisations.east.members.b.role='command';s.organisations.east.members.a.role='leader';
+ s.goods={items:{rations:{name:'Rations',kind:'food'}},recipes:{},stocks:{east:{rations:100}}};
+ const r=author(s,{militaryCampaigns:{war:{name:'Border defence',sides:['east','west']}},militaryUnits:{eastUnit:{org:'east',commander:'b',name:'East Guard',kind:'infantry',location:'yard',capacity:100,training:80,supplyItem:'rations'}},targets:{muster:{location:'yard',progress:0,context:{actorId:'b',description:'Muster recruits',dc:1,cost:0,seconds:5,uses:1,requiresKnowledge:[],successFacts:[]},warfare:{campaign:'war',kind:'muster',unit:'eastUnit',count:100,coins:100}}}});
+ assert.equal(r.result.status,'committed',JSON.stringify(r.result));s=r.state;
+ assert.equal(turn(s,'b','attempt','muster').result.reason,'no-feasible-goal');
+ // Independent finance officer can fund a disclosed local peacetime order.
+ let independent=structuredClone(s);independent.organisations.east.roles.finance={title:'Treasurer',rank:1,permissions:['treasury']};independent.organisations.east.members.c={role:'finance',joinedAt:independent.revision,standing:0};independent.actors.c.agency.militaryStrategy={campaigns:['war'],objective:'defend'};independent.actors.c.agency.goals=[];independent.actors.c.agency.routine.nextAt=independent.time;
+ const budget=resolve(independent,req(independent,'npc-turn','c','c'),'world');assert.equal(budget.result.status,'committed',JSON.stringify(budget.result));assert.equal(budget.result.npcAction.targetId,'eastUnit-allocate-military');assert.equal(budget.state.economy.balances.east,100);assert.equal(budget.state.economy.militaryFunds.east,100);assert.deepEqual(resolve(budget.state,req(independent,'npc-turn','c','c'),'world'),budget);validate(budget.state);
+ const allocate={...req(s,'allocate-military','eastUnit-allocate-military'),inputs:{amount:120}},funded=resolve(s,allocate,'player');
+ assert.equal(funded.result.status,'committed',JSON.stringify(funded.result));s=funded.state;assert.equal(s.economy.balances.east,80);assert.equal(s.economy.militaryFunds.east,120);
+ assert.deepEqual(resolve(s,allocate,'player'),funded);
+ const enlisted=turn(s,'b','attempt','muster');assert.equal(enlisted.result.status,'committed',JSON.stringify(enlisted.result));assert.equal(enlisted.result.military.coinsSpent,100);s=enlisted.state;
+ assert.equal(s.economy.balances.east,80);assert.equal(s.economy.militaryFunds.east,20);assert.equal(s.militaryUnits.eastUnit.active,100);
+ const release={...req(s,'release-military','eastUnit-release-military'),inputs:{amount:20}},returned=resolve(s,release,'player');
+ assert.equal(returned.result.status,'committed',JSON.stringify(returned.result));s=returned.state;assert.equal(s.economy.balances.east,100);assert.equal(s.economy.militaryFunds.east,0);validate(s);
+});
+
+test('DA-09 clandestine commission requires actual unlawful service, informed voluntary entry and conserved escrow',()=>{
+ let s=setup(true);s.economy.currencyUnit='copper';s.economy.balances.west=20;
+ s.actors.b.agency.personality.ambition=95;s.actors.b.agency.personality.compassion=10;
+ s.goods={items:{token:{name:'Sealed fictional relic',kind:'material'}},recipes:{},stocks:{a:{},b:{},c:{},east:{},west:{token:1}}};
+ s=npcStep(s,'b','set-objective','objective');
+ const notice='fact-private-commission',law='fact-relic-law',lead='fact-relic-lead';
+ const reg=author(s,{facts:{[notice]:{entityId:'west',kind:'fact',discovery:'narrative',text:'Private commission terms.'},[law]:{entityId:'west',kind:'fact',discovery:'narrative',text:'Unlawful removal is subject to judgment.'},[lead]:{entityId:'west',kind:'fact',discovery:'resolved',text:'A local investigative lead.'}},targets:{
+  openCovert:target('west','open-institutional-contract',{contract:'covert-relic',type:'clandestine',title:'Private relic commission',reward:5,opensAt:s.time,closesAt:s.time+1000,knowledge:notice,entries:{east:{objective:'research'}}}),
+  illicitWork:{location:'yard',progress:0,goods:{kind:'gather',item:'token',vendor:'west',quantity:1,price:0,cost:0,seconds:5,dc:1,uses:1,theft:{actor:'b'},requiresKnowledge:[notice]},affiliation:{id:'east',roles:['leader'],objective:'research',progress:2,standing:3}},
+  fakeWork:{location:'yard',progress:0,affiliation:{id:'east',roles:['leader'],objective:'research',progress:2}}
+ },justiceLaws:{relic:{jurisdiction:'west',location:'yard',fact:law,fine:2}},justiceActions:{illicitWork:{law:'relic',kind:'offense',lead,witnesses:['c']}}});
+ assert.equal(reg.result.status,'committed',JSON.stringify(reg.result));s=reg.state;
+ for(const actorId of ['b','c']){const r=resolve(s,{requestId:'private-terms-'+actorId,campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-reveal',inputs:{actorId,facts:[notice,law]}},'gm');assert.equal(r.result.status,'committed',JSON.stringify(r.result));s=r.state;}
+ s=npcStep(s,'c','open-institutional-contract','openCovert');
+ assert.equal(s.economy.balances.west,15);assert.equal(s.politics.contracts['covert-relic'].escrow,5);assert.equal(view(s,'a','player').institutionalContracts,undefined);
+ const control=kind=>Object.keys(s.targets).find(k=>s.targets[k].political?.contract==='covert-relic'&&s.targets[k].political.kind===kind);
+ assert.equal(turn(s,'b','gather','illicitWork').result.reason,'no-feasible-goal');
+ s=npcStep(s,'b','enter-institutional-contract',control('enter-institutional-contract'));
+ const alternative=turn(structuredClone(s),'b','practice','fakeWork');assert.notEqual(alternative.result.npcAction?.targetId,'fakeWork');assert.equal(alternative.state.targets.fakeWork.progress,0);
+ const reluctant=structuredClone(s);reluctant.actors.b.agency.goals=[];reluctant.actors.b.agency.personality.compassion=100;reluctant.actors.b.agency.routine.nextAt=reluctant.time;
+ assert.equal(resolve(reluctant,req(reluctant,'npc-turn','b','b'),'world').result.reason,'no-feasible-goal');
+ s.actors.b.agency.goals=[];s.actors.b.agency.routine.nextAt=s.time;
+ const work=resolve(s,req(s,'npc-turn','b','b'),'world');assert.equal(work.result.status,'committed',JSON.stringify(work.result));assert.equal(work.result.npcAction.targetId,'illicitWork');s=work.state;
+ assert.equal(s.goods.stocks.b.token,1);assert.equal(s.goods.stocks.west.token??0,0);assert.equal(s.justiceCases.illicitWork.status,'uninvestigated');assert.ok(s.actors.c.knowledge.includes(lead));assert.equal(s.politics.contracts['covert-relic'].finish.institution,'east');
+ const before=s.economy.balances.east;s=npcStep(s,'b','claim-institutional-contract',control('claim-institutional-contract'));assert.equal(s.economy.balances.east,before+5);assert.equal(s.politics.contracts['covert-relic'].escrow,0);assert.equal(s.justiceCases.illicitWork.status,'uninvestigated');assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
 });

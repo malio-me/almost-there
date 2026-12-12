@@ -7,12 +7,29 @@ const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
 const alive=(s,a)=>s.actors[a]?.living?.health.hp>0&&!s.lifecycles?.[a]?.death&&!s.reincarnations?.[a];
 const kinds=['issue','accept','decline','retract','claim','withdraw'];
-const fields=['sponsor','issuer','student','academy','initial','award','minimumStanding','milestoneGain','opensAt','offerUntil','endsAt','purpose','actions'];
+const fields=['sponsor','issuer','student','academy','initial','award','minimumStanding','milestoneGain','opensAt','offerUntil','endsAt','purpose','actions','academicMilestone'];
 const isIssuer=k=>k==='issue'||k==='retract';
 function status(s,x){return x.receipts.claim?'fulfilled':x.receipts.withdraw?'withdrawn':x.receipts.decline?'declined':x.receipts.retract?'retracted':x.receipts.accept?s.time>=x.endsAt?'expired':'active':s.time>=x.offerUntil?'expired':x.receipts.issue?'offered':'prospective';}
 function member(s,x){const o=s.organisations[x.academy],m=o.members[x.student];return m?.role===o.entryRole?m:null;}
 function authorised(s,x){const o=s.organisations[x.sponsor],m=o.members[x.issuer];return alive(s,x.issuer)&&!!o.roles[m?.role]?.permissions.includes('treasury');}
 function funds(s,x,amount){const b=s.economy.balances;return own(b,x.sponsor)&&own(b,x.student)&&b[x.sponsor]>=amount&&b[x.student]<=Number.MAX_SAFE_INTEGER-amount;}
+// An optional subject award requires a real post-acceptance examination
+// from this academy. Published marks are checked through the assessment
+// owner and the ordinary action journal, never through hidden aptitude.
+function validMilestone(s,x){
+ const m=x.academicMilestone;
+ return only(m,['edition','track','minimumScore'])&&typeof m.edition==='string'&&m.edition.length>0&&id(m.track)&&int(m.minimumScore,10,100)&&Object.values(s.targets).some(t=>t.profession?.employer===x.academy&&t.profession.assessment?.edition===m.edition&&t.profession.assessment.track===m.track);
+}
+function academicMilestone(s,x,through=s.revision){
+ const m=x.academicMilestone,accepted=s.history?.[x.receipts.accept]?.result;
+ if(!m||!accepted)return;
+ const v=s.academicAssessments?.[JSON.stringify([m.edition,m.track,x.student])];
+ if(!v||!v.success||v.academy!==x.academy||v.score<m.minimumScore||v.revision<=accepted.revision||v.revision>through||v.time>x.endsAt)return;
+ for(const [receipt,h] of Object.entries(s.history??{})){
+  const r=h.result,z=r.occupation?.assessment;
+  if(r.success&&r.revision===v.revision&&z?.actor===v.actor&&z.target===v.target&&z.edition===v.edition&&z.track===v.track&&z.score===v.score&&z.success===true)return receipt;
+ }
+}
 function action(s,target){for(const [id,x] of Object.entries(s.academySponsorships??{}))for(const k of kinds)if(x.actions[k]===target)return {id,x,kind:k};return null;}
 export function registerSponsorships(s,inputs){
  if(!own(inputs,'academySponsorships'))return;
@@ -25,7 +42,7 @@ export function validateSponsorships(s){
  const used=new Set(Object.values(s.arenaMatches??{}).flatMap(m=>Object.values(m.actions).flatMap(Object.values))),active=new Set();
  const fail=()=>{throw Error('invalid academy sponsorship');};
  for(const [k,x] of Object.entries(s.academySponsorships)){
-  if(!id(k)||!only(x,[...fields,'receipts'])||!s.organisations?.[x.sponsor]||!s.organisations?.[x.academy]?.academy||!s.actors[x.issuer]?.living||!s.actors[x.student]?.living||x.issuer===x.student||!own(s.economy?.balances,x.student)||!int(x.initial,1,1000000)||!int(x.award,1,1000000)||!int(x.minimumStanding,0,100)||!int(x.milestoneGain,1,100)||!int(x.opensAt,0,Number.MAX_SAFE_INTEGER)||!int(x.offerUntil,x.opensAt+1,Number.MAX_SAFE_INTEGER)||!int(x.endsAt,x.offerUntil+1,Number.MAX_SAFE_INTEGER)||typeof x.purpose!=='string'||!x.purpose.trim()||!only(x.actions,kinds)||!kinds.every(a=>id(x.actions[a]))||!only(x.receipts,kinds))fail();
+  if(!id(k)||!only(x,[...fields,'receipts'])||!s.organisations?.[x.sponsor]||!s.organisations?.[x.academy]?.academy||!s.actors[x.issuer]?.living||!s.actors[x.student]?.living||x.issuer===x.student||!own(s.economy?.balances,x.student)||!int(x.initial,1,1000000)||!int(x.award,1,1000000)||!int(x.minimumStanding,0,100)||!int(x.milestoneGain,1,100)||!int(x.opensAt,0,Number.MAX_SAFE_INTEGER)||!int(x.offerUntil,x.opensAt+1,Number.MAX_SAFE_INTEGER)||!int(x.endsAt,x.offerUntil+1,Number.MAX_SAFE_INTEGER)||typeof x.purpose!=='string'||!x.purpose.trim()||!only(x.actions,kinds)||!kinds.every(a=>id(x.actions[a]))||!only(x.receipts,kinds)||own(x,'academicMilestone')&&!validMilestone(s,x))fail();
   for(const kind of kinds){
    const key=x.actions[kind],t=s.targets[key],c=t?.context,actor=isIssuer(kind)?x.issuer:x.student;
    if(used.has(key)||t?.location!==x.academy||!only(t,['location','progress','context'])||c?.actorId!==actor||c.cost!==0||c.dc!==1||c.successFacts.length)fail();used.add(key);
@@ -39,7 +56,7 @@ export function validateSponsorships(s){
   const r=x.receipts,rev=kind=>s.history[r[kind]].result.revision;
   if(kinds.slice(1).some(kind=>r[kind]&&(!r.issue||rev(kind)<=rev('issue')))||r.accept&&(r.decline||r.retract)||r.decline&&r.retract||r.claim&&r.withdraw||['claim','withdraw'].some(kind=>r[kind]&&(!r.accept||rev(kind)<=rev('accept'))))fail();
   if(r.accept){const v=s.history[r.accept].result.sponsorship;if(!int(v.baseline,x.minimumStanding,100-x.milestoneGain))fail();}
-  if(r.claim){const v=s.history[r.claim].result.sponsorship,b=s.history[r.accept].result.sponsorship.baseline;if(!int(v.standing,b+x.milestoneGain,100))fail();}
+  if(r.claim){const v=s.history[r.claim].result.sponsorship,b=s.history[r.accept].result.sponsorship.baseline;if(!int(v.standing,b+x.milestoneGain,100)||x.academicMilestone&&(!v.academicReceipt||v.academicReceipt!==academicMilestone(s,x,rev('claim')-1))||!x.academicMilestone&&own(v,'academicReceipt'))fail();}
   if(status(s,x)==='active'){if(active.has(x.student))fail();active.add(x.student);}
  }
 }
@@ -57,10 +74,10 @@ export function prepareSponsorship(s,q,seconds){
  }else if(st!=='active')return {reason:'sponsorship-unavailable'};
  else if(kind==='claim'){
   const baseline=s.history[x.receipts.accept].result.sponsorship.baseline;
-  if(!m||m.standing<baseline+x.milestoneGain)return {reason:'sponsorship-milestone'};
+  if(!m||m.standing<baseline+x.milestoneGain||x.academicMilestone&&!academicMilestone(s,x))return {reason:'sponsorship-milestone'};
   if(!authorised(s,x)||!funds(s,x,x.award))return {reason:'funds'};
  }
- return {id,kind,actor:a,...(kind==='accept'?{baseline:m.standing}:kind==='claim'?{standing:m.standing}:{})};
+ return {id,kind,actor:a,...(kind==='accept'?{baseline:m.standing}:kind==='claim'?{standing:m.standing,...(x.academicMilestone?{academicReceipt:academicMilestone(s,x)}:{})}:{})};
 }
 export function applySponsorship(s,q,p,success){
  if(!p||!success)return null;
@@ -85,7 +102,7 @@ export function prepareSponsoredTraining(s,a,t,seconds){
  return until!==null&&s.time+seconds<=until?null:{reason:'sponsorship-access'};
 }
 export function sponsorshipView(s,a){
- const rows=Object.entries(s.academySponsorships??{}).filter(([,x])=>x.issuer===a||x.student===a&&x.receipts.issue).map(([id,x])=>({id,sponsor:x.sponsor,sponsorName:s.world.entities[x.sponsor].name,student:x.student,academy:x.academy,purpose:x.purpose,initial:x.initial,award:x.award,minimumStanding:x.minimumStanding,milestoneGain:x.milestoneGain,offerUntil:x.offerUntil,endsAt:x.endsAt,status:status(s,x),...(x.receipts.accept?{baseline:s.history[x.receipts.accept].result.sponsorship.baseline}:{}),actions:Object.fromEntries(kinds.filter(k=>isIssuer(k)===(x.issuer===a)).map(k=>[k,x.actions[k]]))}));
+ const rows=Object.entries(s.academySponsorships??{}).filter(([,x])=>x.issuer===a||x.student===a&&x.receipts.issue).map(([id,x])=>({id,sponsor:x.sponsor,sponsorName:s.world.entities[x.sponsor].name,student:x.student,academy:x.academy,purpose:x.purpose,initial:x.initial,award:x.award,minimumStanding:x.minimumStanding,milestoneGain:x.milestoneGain,...(x.academicMilestone?{academicMilestone:structuredClone(x.academicMilestone),academicMilestoneMet:!!academicMilestone(s,x)}:{}),offerUntil:x.offerUntil,endsAt:x.endsAt,status:status(s,x),...(x.receipts.accept?{baseline:s.history[x.receipts.accept].result.sponsorship.baseline}:{}),actions:Object.fromEntries(kinds.filter(k=>isIssuer(k)===(x.issuer===a)).map(k=>[k,x.actions[k]]))}));
  return rows.length?{sponsorships:rows}:{};
 }
 // An NPC's decision follows its own priorities; no offer forces acceptance.
@@ -99,7 +116,7 @@ export function sponsorshipGoals(s,a){
   if(st==='offered'){
    const cautious=p.caution>=75&&x.sponsor!==x.academy;
    add(x,cautious?'decline':'accept',cautious?92:Math.min(98,70+x.initial),'growth');
-  }else if(st==='active'&&m&&m.standing>=s.history[x.receipts.accept].result.sponsorship.baseline+x.milestoneGain)add(x,'claim',95);
+  }else if(st==='active'&&m&&m.standing>=s.history[x.receipts.accept].result.sponsorship.baseline+x.milestoneGain&&(!x.academicMilestone||academicMilestone(s,x)))add(x,'claim',95);
  }
  return goals;
 }

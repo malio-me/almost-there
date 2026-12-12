@@ -342,3 +342,48 @@ test('a combined local theft sentence retains a real restitution obligation afte
  assert.equal(s.economy.balances.seller,4);assert.equal(s.economy.balances.court,26);
  assert.equal(prepareJustice(s,returnRequest).reason,'justice-capability');validateJustice(s);
 });
+
+test('DA-09 only disclosed receipt-backed court notices reveal historical decisions, not later case status',()=>{
+ const s=sold();act(s,'inspector','investigate');act(s,'judge','adjudicate');
+ s.revision++;s.world.facts['fact-published-judgment']={entityId:'court',kind:'fact',discovery:'narrative',text:'The court assessed a fine.',revision:s.revision,judicialNotice:{receipt:'adjudicate'}};
+ assert.equal(justiceView(s,'outsider').judicialNotices,undefined);
+ s.actors.outsider.knowledge.push('fact-published-judgment');
+ assert.equal(justiceView(s,'outsider').justiceCases,undefined);assert.equal(justiceView(s,'outsider').judicialNotices[0].status,'assessed');
+ act(s,'seller','pay');assert.equal(justiceView(s,'outsider').judicialNotices[0].status,'assessed');
+ assert.equal(justiceView(s,'seller').justiceCases[0].status,'paid');
+ s.world.facts['fact-private-lead']={entityId:'court',revision:s.revision+1,judicialNotice:{receipt:'investigate'}};s.actors.outsider.knowledge.push('fact-private-lead');
+ assert.equal(justiceView(s,'outsider').judicialNotices.length,1);
+});
+
+test('DA-09 an unrecognised foreign admission site cannot be registered as a court procedure',()=>{
+ const s=setup();s.justiceLaws.law.custody={seconds:60};
+ s.targets.foreign={location:'border',progress:0,context:{sharedJustice:true,uses:1,requiresKnowledge:['law-fact']}};
+ s.justiceActions.foreign={law:'law',kind:'admit-custody'};
+ assert.throws(()=>validateJustice(s),/justice action/);
+ s.justiceLaws.law.custody.admissions={border:{jurisdiction:'court',fact:'law-fact'}};
+ s.world.facts['law-fact'].kind='fact';validateJustice(s);
+ s.justiceLaws.law.custody.admissions.border.fact='missing';assert.throws(()=>validateJustice(s),/custody term/);
+});
+
+test('DA-09 pursuit follows the latest disclosed unexpired sighting rather than private whereabouts',async()=>{
+ const {judicialPursuitGoals,validJudicialSighting}=await import('./justice.mjs');
+ const s=sold();act(s,'inspector','investigate');act(s,'judge','adjudicate');
+ s.justiceLaws.law.custody={seconds:60,admissions:{border:{jurisdiction:'court',fact:'law-fact'}}};s.world.facts['law-fact'].kind='fact';
+ s.actors.inspector.location='port';s.actors.inspector.agency={personality:{diligence:80,ambition:50,caution:20}};
+ s.actors.seller.location='unrelated-private-location';
+ s.world.entities={person:{links:[{kind:'actor',id:'seller'}]}};
+ s.targets.admit={location:'border',progress:0,context:{sharedJustice:true,uses:1,requiresKnowledge:['law-fact']}};
+ s.justiceActions.admit={law:'law',kind:'admit-custody'};
+ s.targets.road={location:'port',progress:0,travel:{to:'border',cost:0,seconds:1}};
+ s.revision++;
+ s.world.facts['fact-sentence']={entityId:'court',kind:'fact',discovery:'narrative',revision:s.revision,judicialNotice:{receipt:'adjudicate'}};
+ const sighting={entityId:'person',kind:'rumour',discovery:'narrative',revision:s.revision,judicialSighting:{caseId:'sale',location:'border',observedAt:s.time,validUntil:s.time+30}};
+ s.world.facts['fact-sighting']=sighting;assert.equal(validJudicialSighting(s,sighting),true);
+ const route=(state,actor,dest)=>{assert.equal(dest,'border');return Object.hasOwn(state.targets,'road')?['road']:[];};
+ assert.deepEqual(judicialPursuitGoals(s,'inspector',route),[]);
+ s.actors.inspector.knowledge.push('fact-sentence','fact-sighting');assert.equal(judicialPursuitGoals(s,'inspector',route)[0].targetId,'road');
+ s.actors.seller.location='another-private-location';assert.equal(judicialPursuitGoals(s,'inspector',route)[0].targetId,'road');
+ s.targets.road.secret=true;assert.deepEqual(judicialPursuitGoals(s,'inspector',route),[]);delete s.targets.road.secret;
+ s.time++;s.revision++;s.world.facts['fact-correction']={...sighting,revision:s.revision,judicialSighting:{...sighting.judicialSighting,location:'port',observedAt:s.time}};s.actors.inspector.knowledge.push('fact-correction');assert.deepEqual(judicialPursuitGoals(s,'inspector',route),[]);
+ s.actors.inspector.knowledge.pop();s.time=sighting.judicialSighting.validUntil;assert.deepEqual(judicialPursuitGoals(s,'inspector',route),[]);
+});

@@ -429,7 +429,18 @@ test('independent ambitious fieldworker explores an interior, retreats under clo
  let retreat=turn(trapped);assert.equal(retreat.result.npcAction.targetId,base+'-leave-chamber-1');retreat=turn(retreat.state);assert.equal(retreat.result.npcAction.targetId,base+'-leave-ruin');
  assert.equal(retreat.state.actors[id].location,base+'-landing');assert.equal(retreat.state.goods.stocks[cache][fragment],initial);assert.equal(retreat.state.actors[id].knowledge.includes(evidence),false);
  const waiting=resolve(retreat.state,{...q(retreat.state,'npc-turn',id),actorId:id},'world');assert.equal(waiting.result.status,'rejected');assert.equal(waiting.state,retreat.state);
- for(const k of ['survey-chamber-1','recover-fragment','leave-chamber-1','leave-ruin','gather','pass-back']){
+ for(const k of ['survey-chamber-1','recover-fragment']){
+  const o=turn(s);assert.equal(o.result.npcAction.targetId,base+'-'+k,JSON.stringify(o.result));s=o.state;
+ }
+ // The archive changes while the independent explorer is present; the
+ // completed original survey remains intact and does not grant new knowledge.
+ const evolved=extendRuin(s,base+'-chamber-1');
+ let n=evolved;
+ for(const k of ['survey-new-opening','enter-chamber-9','survey-chamber-9','recover-chamber-9','leave-chamber-9']){
+  const o=turn(n);assert.equal(o.result.npcAction.targetId,base+'-'+k,JSON.stringify(o.result));n=o.state;
+ }
+ assert.equal(n.goods.stocks[id][base+'-chamber-9-fragment'],1);
+ for(const k of ['leave-chamber-1','leave-ruin','gather','pass-back']){
   const o=turn(s);assert.equal(o.result.npcAction.targetId,base+'-'+k,JSON.stringify(o.result));s=o.state;
  }
  assert.equal(s.actors[id].location,'yard');assert.ok(s.actors[id].knowledge.includes(evidence));assert.equal(s.goods.stocks[id][fragment],1);assert.equal(s.goods.stocks[cache][fragment],initial-1);assert.equal(s.goods.stocks[id][base+'-ore'],2);assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
@@ -615,3 +626,38 @@ test('a disclosed magical aperture situation follows the real survey window and 
  const before=s.actors.a.living.health.hp,out=act(s,'attempt',base+'-survey-out');s=out.state;
  assert.equal(s.worldEvents.aperture.status,'resolved');assert.equal(s.actors.a.living.health.hp,before-6);assert.equal(view(s,'a','player').knownRifts[0].id,base+'-out');assert.equal(view(s,'a','player').worldEvents[0].completedByYou,true);validate(s);
 });
+
+ // An elapsed-world GM development uses ordinary registration, never
+ // replaces a cleared chamber or grants a discovery to its previous visitor.
+ function extendRuin(s,parent){
+  const room=base+'-chamber-9',cache=room+'-cache',item=room+'-fragment',notice='fact-'+room,finding='fact-'+cache,region=base+'-region';
+  const req={requestId:'later-ruin-opening',campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-register',inputs:{
+   entities:{[room]:{kind:'site',name:'Newly exposed lower vault',summary:'An old wall has collapsed into a lower vault.',links:[{kind:'entity',id:parent}]},[cache]:{kind:'object',name:'Lower vault cache',summary:'A distinct finite cache.',links:[{kind:'entity',id:room}]}},
+   regionalLocations:{[room]:region},
+   facts:{[notice]:{entityId:room,kind:'fact',discovery:'resolved',text:'The collapsed wall exposes a passage to a lower vault.'},[finding]:{entityId:cache,kind:'fact',discovery:'resolved',text:'The vault contains two worked fragments.'}},
+   items:{[item]:{name:'Lower vault fragment',kind:'material'}},stocks:{[cache]:{[item]:2}},
+   targets:{
+    [base+'-survey-new-opening']:{location:parent,progress:0,context:{description:'Survey the newly exposed opening.',dc:1,cost:1,seconds:6,uses:1,requiresKnowledge:['fact-'+parent],successFacts:['fact-'+region,notice],sharedSurvey:true,siteSurvey:region}},
+    [base+'-enter-chamber-9']:{location:parent,progress:0,travel:{to:room,cost:1,seconds:6,requires:['walk'],knowledge:notice}},
+    [base+'-leave-chamber-9']:{location:room,progress:0,travel:{to:parent,cost:1,seconds:6,requires:['walk']}},
+    [base+'-survey-chamber-9']:{location:room,progress:0,context:{description:'Survey the lower vault.',dc:1,cost:1,seconds:6,uses:1,requiresKnowledge:[notice],successFacts:['fact-'+region,finding],sharedSurvey:true,siteSurvey:region}},
+    [base+'-recover-chamber-9']:{location:room,progress:0,goods:{kind:'gather',item,vendor:cache,quantity:1,price:0,cost:1,seconds:6,dc:0,uses:2,requiresKnowledge:[finding]}}
+   }
+  }};
+  const out=resolve(s,req,'gm');assert.equal(out.result.status,'committed',JSON.stringify(out.result));assert.deepEqual(resolve(out.state,req,'gm').result,out.result);validate(out.state);return out.state;
+ }
+ test('DA-07 later ruin development preserves old finds, reveals a new passage locally and persists finite new recovery',()=>{
+  let s=setup(undefined,true,{name:'The Quiet Archive',exposure:2,chambers:[{name:'Archive gallery',parent:-1,exposure:2,dc:6}]});
+  s=act(act(s,'practice','wait').state,'practice','wait2').state;
+  for(const [intent,suffix] of [['attempt','survey-out'],['move','pass-out'],['attempt','survey-site'],['move','enter-ruin'],['attempt','survey-ruin'],['move','enter-chamber-1'],['attempt','survey-chamber-1'],['gather','recover-fragment']])s=act(s,intent,base+'-'+suffix).state;
+  const parent=base+'-chamber-1',room=base+'-chamber-9',oldCache=base+'-cache',old=structuredClone(s.goods.stocks[oldCache]),rng=s.rng;
+  s=extendRuin(s,parent);
+  assert.equal(s.rng,rng);assert.deepEqual(s.goods.stocks[oldCache],old);assert.equal(s.actors.a.knowledge.includes('fact-'+room),false);
+  assert.equal(resolve(s,q(s,'move',base+'-enter-chamber-9'),'player').result.reason,'route-unknown');
+  assert.ok(!view(s,'a','player').frontierOptions.some(x=>x.targetId===base+'-enter-chamber-9'));
+  s=act(s,'attempt',base+'-survey-new-opening').state;assert.ok(view(s,'a','player').frontierOptions.some(x=>x.targetId===base+'-enter-chamber-9'));
+  s=act(s,'move',base+'-enter-chamber-9').state;s=act(s,'attempt',base+'-survey-chamber-9').state;
+  assert.ok(view(s,'a','player').frontierOptions.some(x=>x.targetId===base+'-recover-chamber-9'));
+  s=act(s,'gather',base+'-recover-chamber-9').state;assert.equal(s.goods.stocks[room+'-cache'][room+'-fragment'],1);
+  s=act(s,'move',base+'-leave-chamber-9').state;assert.equal(s.actors.a.location,parent);assert.deepEqual(s.goods.stocks[oldCache],old);assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
+ });

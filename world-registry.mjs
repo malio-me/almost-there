@@ -1,3 +1,5 @@
+import {attitudes,audienceReputationView} from './audience-reputation.mjs';
+export {audienceReputationView};
 import {registerPresentations,validatePresentations,presentationView} from './character-presentation.mjs';
 import {registerCreatureTerritories} from './creature-territory.mjs';
 import {registerWarfare} from './warfare.mjs';
@@ -33,10 +35,10 @@ import {registerCircleContests} from './academy-circle-contests.mjs';
 import {registerSponsorships} from './academy-sponsorship.mjs';
 import {registerArenaMatches} from './academy-arena.mjs';
 import {registerEvents} from './world-events.mjs';
-import {registerJustice,sharedJusticeKinds} from './justice.mjs';
+import {registerJustice,sharedJusticeKinds,judicialNotice,validJudicialSighting} from './justice.mjs';
 import {registerGoods,applyRecipeBatch} from './goods.mjs';
 import {masteryPoints} from './martial-mastery.mjs';
-import {skillDegree,validateCredential,hasCredential} from './professions.mjs';
+import {skillDegree,validateCredential,hasCredential,validLanguageRequirement,languageReady} from './professions.mjs';
 import {repeatableBeastManifestation} from './beast-utility.mjs';
 import {registerRegionalLocations,regionAt} from './world-scope.mjs';
 // GM authors world definitions; only the shared resolver commits consequential actions.
@@ -99,7 +101,15 @@ export function validateRegistry(s){
   if(!id(k)||!only(e,['kind','name','summary','links','revision'])||!id(e.kind)||!text(e.name)||!text(e.summary)||!uint(e.revision)||e.revision>s.revision||!Array.isArray(e.links)||!e.links.every(l=>linkExists(s,l))||new Set(e.links.map(l=>JSON.stringify([l.kind,l.id]))).size!==e.links.length)throw Error('invalid world entity');
  }
  for(const [k,f] of Object.entries(w.facts)){
-  if(!factId(k)||!only(f,['entityId','text','kind','discovery','revision','skillAttainment','epithet','nativeAchievement'])||!id(f.entityId)||!own(w.entities,f.entityId)||!text(f.text)||!['fact','rumour','belief'].includes(f.kind)||!['narrative','resolved'].includes(f.discovery)||!uint(f.revision)||f.revision>s.revision)throw Error('invalid world fact');
+  if(!factId(k)||!only(f,['entityId','text','kind','discovery','revision','skillAttainment','epithet','nativeAchievement','audienceReputation','judicialNotice','judicialSighting'])||!id(f.entityId)||!own(w.entities,f.entityId)||!text(f.text)||!['fact','rumour','belief'].includes(f.kind)||!['narrative','resolved'].includes(f.discovery)||!uint(f.revision)||f.revision>s.revision)throw Error('invalid world fact');
+  if(own(f,'audienceReputation')){
+   const x=f.audienceReputation;
+   if(!only(x,['actor','audience','attitude'])||!id(x.actor)||!own(s.actors,x.actor)||!id(x.audience)||!own(w.entities,x.audience)||!own(attitudes,x.attitude)||!w.entities[f.entityId].links.some(l=>l.kind==='actor'&&l.id===x.actor)||f.discovery!=='narrative'||own(f,'skillAttainment')||own(f,'epithet')||own(f,'nativeAchievement')||own(f,'judicialNotice'))throw Error('invalid audience reputation');
+  }
+  if(own(f,'judicialSighting')&&(!validJudicialSighting(s,f)||['skillAttainment','epithet','nativeAchievement','audienceReputation','judicialNotice'].some(k=>own(f,k))))throw Error('invalid judicial sighting');
+  if(own(f,'judicialNotice')){
+   if(!judicialNotice(s,f)||f.kind!=='fact'||f.discovery!=='narrative'||own(f,'skillAttainment')||own(f,'epithet')||own(f,'nativeAchievement')||own(f,'audienceReputation'))throw Error('invalid judicial notice');
+  }
   if(own(f,'skillAttainment')||own(f,'epithet'))validateSkillFact(s,k,f);
   if(own(f,'nativeAchievement')){
    const x=nativeAchievement(s,f);
@@ -273,7 +283,7 @@ export function validateContext(s,t){
    native[0]==='covenantUse'?only(t.covenantUse,['law','pact','mode','method','focus'])&&t.covenantUse.mode==='cooperative':
    only(t.godhoodUse,['law','domain','mode','shaping'])&&t.godhoodUse.mode==='anchor'
   );
-  if(!only(x,['tools','samples'])||!stockMap(x.tools)||!stockMap(x.samples)||c.uses!==1||!c.successFacts.length||!c.requiresKnowledge.length||c.successFacts.some(k=>s.world.facts[k].discovery!=='resolved'||c.requiresKnowledge.includes(k))||own(c,'sharedSurvey')||own(c,'sharedJustice')||own(c,'siteSurvey')||own(c,'riftSurvey')||!only(t,['location','progress','context','physical',...(personal?native:[])]))throw Error('invalid contextual research');
+  if(!only(x,['tools','samples','language'])||x.language!==undefined&&!validLanguageRequirement(s,x.language)||!stockMap(x.tools)||!stockMap(x.samples)||c.uses!==1||!c.successFacts.length||!c.requiresKnowledge.length||c.successFacts.some(k=>s.world.facts[k].discovery!=='resolved'||c.requiresKnowledge.includes(k))||own(c,'sharedSurvey')||own(c,'sharedJustice')||own(c,'siteSurvey')||own(c,'riftSurvey')||!only(t,['location','progress','context','physical',...(personal?native:[])]))throw Error('invalid contextual research');
  }
  if(own(c,'sharedJustice')&&(c.sharedJustice!==true||own(c,'actorId')||c.uses!==1||c.successFacts.length||!only(t,['location','progress','context'])||own(c,'sharedSurvey')||own(c,'siteSurvey')||own(c,'riftSurvey')||!Object.entries(s.justiceActions??{}).some(([k,p])=>s.targets[k]===t&&sharedJusticeKinds.includes(p.kind)&&!own(p,'offense'))))throw Error('invalid shared justice procedure');
  // A shared observation can concern an ordinary local mystery, not only a
@@ -302,6 +312,7 @@ export function prepareContext(a,t,q,s){
  if(requirements?.credential&&!hasCredential(a,requirements.credential))return {reason:'professional-capability'};
  if(requirements){const stock=s.goods?.stocks[q.actorId]??{};for(const k of new Set([...Object.keys(requirements.tools),...Object.keys(requirements.supplies)]))if((stock[k]??0)-(requirements.supplies[k]??0)<(requirements.tools[k]??0))return {reason:'contextual-materials'};}
  const x=c.research;
+ if(x&&!languageReady(a,x.language))return {reason:'language-comprehension'};
  if(x){const stock=s.goods?.stocks[q.actorId]??{};for(const k of new Set([...Object.keys(x.tools),...Object.keys(x.samples)]))if((stock[k]??0)-(x.samples[k]??0)<(x.tools[k]??0))return {reason:'research-materials'};}
  return {action:{cost:c.cost,seconds:c.seconds,dc:c.dc},successFacts:c.successFacts,...(x?{samples:Object.fromEntries(Object.entries(x.samples).map(([k,n])=>[k,-n]))}:{}),...(requirements?{supplies:Object.fromEntries(Object.entries(requirements.supplies).map(([k,n])=>[k,-n]))}:{}),...(reward?{reward}:{})};
 }
@@ -328,5 +339,5 @@ export function applyContext(s,q,plan,success){
 // Local known methods only: outcome facts remain private until resolved.
 export function researchOptions(s,actorId){
  const a=s.actors[actorId];if(!a?.living?.health.hp)return [];
- return Object.entries(s.targets).filter(([,t])=>t.context?.research&&t.location===a.location&&(!own(t.context,'actorId')||t.context.actorId===actorId)&&t.context.requiresKnowledge.every(k=>a.knowledge.includes(k))&&t.context.successFacts.some(k=>!a.knowledge.includes(k))).map(([targetId,t])=>{const c=t.context;return {targetId,intent:'attempt',description:c.description,seconds:c.seconds,cost:c.cost,tools:{...c.research.tools},samples:{...c.research.samples}};});
+ return Object.entries(s.targets).filter(([,t])=>t.context?.research&&t.location===a.location&&(!own(t.context,'actorId')||t.context.actorId===actorId)&&t.context.requiresKnowledge.every(k=>a.knowledge.includes(k))&&t.context.successFacts.some(k=>!a.knowledge.includes(k))).map(([targetId,t])=>{const c=t.context;return {targetId,intent:'attempt',description:c.description,seconds:c.seconds,cost:c.cost,tools:{...c.research.tools},samples:{...c.research.samples},...(c.research.language?{language:structuredClone(c.research.language),languageReady:languageReady(a,c.research.language)}:{})};});
 }

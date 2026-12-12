@@ -1,3 +1,4 @@
+import {moneyText} from './currency.mjs';
 import {test} from 'node:test';
 import {actionWindows} from './system-windows.mjs';
 import assert from 'node:assert/strict';
@@ -1117,14 +1118,16 @@ test('workshop inspection exposes known local designs and appraised stock, then 
  assert.deepEqual(await executeGameplay(provider,request,'player',{worldTurns:0}),done);assert.equal(writes,1);
 });
 
-test('graded manuscripts transfer earned facts to a new owner through ordinary paid-time study without granting mastery',()=>{
+for(const linguistic of [false,true])test('graded manuscripts transfer earned facts to a new owner through ordinary paid-time study without granting mastery'+(linguistic?' (script comprehension)':''),()=>{
  let s=prepared(true);
  const inputs={entities:{archive:{kind:'site',name:'Archive',summary:'Recovered agricultural records.',links:[]}},facts:{'fact-language':{entityId:'archive',kind:'fact',discovery:'narrative',text:'The archive language.'},'fact-irrigation':{entityId:'archive',kind:'fact',discovery:'resolved',text:'A demonstrated irrigation principle.'},'fact-drainage':{entityId:'archive',kind:'fact',discovery:'resolved',text:'A demonstrated drainage principle.'}},professions:{scribal:{skills:['writing'],qualifications:[],levels:[{cp:0,title:'Scribe'}]}},items:{paper:{name:'Paper',kind:'material',material:{grade:1,rarity:'common',purity:100,condition:100,origin:'Workshop',form:'sheet',properties:{},traits:[]}},manual:{name:'Irrigation manual',kind:'book'}},stocks:{archive:{paper:2}},recipes:{write:{inputs:{paper:1},outputs:{manual:1},tools:{hammer:1},failure:{scrap:1},creation:{profession:'scribal',skills:['writing'],challenge:10,properties:{},manuscript:{facts:['fact-irrigation'],requiresKnowledge:['fact-language'],subjectGrade:6,seconds:60}}}},targets:{paper:target('gather',{item:'paper',vendor:'archive',quantity:1,price:0}),write:target('craft',{recipe:'write',dc:1})}};
+ if(linguistic){inputs.professions.linguistics={skills:['archive-script'],qualifications:[],levels:[{cp:0,title:'Linguist'}]};inputs.recipes.write.creation.manuscript.language={profession:'linguistics',mastery:{'archive-script':10}};}
  let o=author(s,inputs);assert.equal(o.result.status,'committed',JSON.stringify(o.result));s=o.state;
  s.actors.a.career={scribal:{cp:0,skills:['writing'],qualifications:[],reputation:0,mastery:{writing:90}}};
  s=step(s,'gather','paper');reject(s,'craft','write','manuscript-knowledge');
  // Earn the content through a real contextual investigation, not GM reveal.
  o=author(s,{targets:{study:{location:'yard',progress:0,context:{actorId:'a',description:'Interpret the irrigation evidence.',dc:1,cost:0,seconds:30,uses:1,requiresKnowledge:[],successFacts:['fact-language','fact-irrigation','fact-drainage']}}}});assert.equal(o.result.status,'committed',JSON.stringify(o.result));s=step(o.state,'attempt','study');
+ if(linguistic){reject(s,'craft','write','manuscript-comprehension');s.actors.a.career.linguistics={cp:0,skills:['archive-script'],qualifications:[],reputation:0};}
  o=act(s,'craft','write');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.success,true);s=o.state;
  const book=o.result.inventory.creation.item,record=s.goods.items[book].creationRecord;
  assert.equal(record.grade,Math.max(1,Math.floor(6*record.quality/100)));assert.ok(record.grade>1);assert.equal(s.goods.stocks.a.paper,undefined);
@@ -1154,8 +1157,9 @@ test('graded manuscripts transfer earned facts to a new owner through ordinary p
  o=act(s,'buy','buyBook','b','reader');assert.equal(o.result.status,'committed',JSON.stringify(o.result));s=o.state;s.actors.b.location='field';
  assert.equal(resolve(s,request(),'reader').result.reason,'manuscript-comprehension');
  o=resolve(s,{requestId:'reader-language',campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-reveal',inputs:{actorId:'b',facts:['fact-language']}},'gm');assert.equal(o.result.status,'committed');s=o.state;
+ if(linguistic){assert.equal(resolve(s,request(),'reader').result.reason,'manuscript-comprehension');s.actors.b.career={linguistics:{cp:0,skills:['archive-script'],qualifications:[],reputation:0}};}
  const q=request(),before=s.time;assert.ok(view(s,'b','reader').portableItems.some(x=>x.intent==='read'&&x.item===book));
- o=resolve(s,q,'reader');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.success,true);assert.equal(o.state.time,before+60);assert.deepEqual(o.result.inventory.learned,['fact-irrigation']);assert.equal(o.state.goods.stocks.b[book],1);assert.equal(o.state.actors.b.career,undefined);assert.deepEqual(resolve(o.state,q,'reader').result,o.result);
+ o=resolve(s,q,'reader');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.success,true);assert.equal(o.state.time,before+60);assert.deepEqual(o.result.inventory.learned,['fact-irrigation']);assert.equal(o.state.goods.stocks.b[book],1);assert.deepEqual(o.state.actors.b.career,s.actors.b.career);assert.deepEqual(resolve(o.state,q,'reader').result,o.result);
  s=o.state;assert.equal(resolve(s,request(),'reader').result.reason,'already-read');assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
  const forged=structuredClone(s);forged.goods.items[book].creationRecord.grade++;assert.throws(()=>validate(forged),/crafted item provenance/);
 });
@@ -1728,3 +1732,32 @@ test('WG-03 independent NPC invention pays real workshop costs and consumes anot
  assert.equal(built.state.targets.frame.goods.uses,before.targets.frame.goods.uses-1);
  assert.deepEqual(resolve(built.state,q,'gm'),built);validate(built.state);
 });
+
+test('DA-01 copper denominations preserve exact balances and render paid receipts without migration',()=>{
+ const s=setup(true);const old=act(s,'buy','hammer');assert.equal(old.result.currencyUnit,undefined);assert.equal(old.state.economy.balances.a,7);
+ s.economy.currencyUnit='copper';s.economy.balances.a=1010103;s.targets.hammer.goods.price=101;
+ const q=req(s,'buy','hammer'),o=resolve(s,q,'player');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.currencyUnit,'copper');assert.equal(o.state.economy.balances.a,1010002);assert.equal(o.state.economy.balances.shop,121);
+ assert.equal(moneyText(1010103,'copper'),'1 platinum · 1 gold · 1 silver · 3 copper');assert.equal(moneyText(7,undefined),7);
+ assert.ok(JSON.stringify(actionWindows(o.result)).includes('−1 silver · 1 copper'));assert.deepEqual(resolve(o.state,q,'player').result,o.result);validate(o.state);
+});
+
+test('DA-02 local market pressure changes actual finite quote within remote bounds',async()=>{
+ const {marketPrice}=await import('./goods.mjs');const s=setup(true),p=s.targets.hammer.goods;p.market={stockTarget:2,minPercent:50,maxPercent:200,location:'yard'};assert.equal(marketPrice(s,p),3);
+ s.goods.stocks.shop.hammer=1;assert.equal(marketPrice(s,p),5);const r=act(s,'buy','hammer');assert.equal(r.result.status,'committed',JSON.stringify(r.result));assert.equal(r.state.economy.balances.a,5);assert.equal(r.state.economy.balances.shop,25);
+});
+
+ test('copper projection formats nested monetary rows without changing numeric action data',async()=>{
+ const {monetaryRows}=await import('./currency.mjs');const raw=[{rows:[{label:'Coins',value:15000,unit:'coins'}],sections:[{title:'Quote',rows:[{label:'Price',value:15000,unit:'coins'},{label:'Quantity',value:2}]}]}];
+ const shown=monetaryRows(raw,'copper');assert.equal(shown[0].rows[0].value,'1 gold · 50 silver');assert.equal(shown[0].sections[0].rows[0].value,'1 gold · 50 silver');assert.equal(shown[0].sections[0].rows[1].value,2);assert.equal(raw[0].sections[0].rows[0].value,15000);assert.deepEqual(monetaryRows(raw,undefined),raw);assert.deepEqual(monetaryRows(shown,'copper'),shown);
+ });
+
+ test('DA-02 seasonal market quotations use the actual local calendar and bounded ordinary trade settlement',async()=>{
+ const {marketPrice}=await import('./goods.mjs');const s=setup(true),p=s.targets.hammer.goods;
+ s.calendars={common:{name:'Local calendar',era:'Test Era',year:1,day:0,second:0,weekday:0,weekdays:['Firstday'],months:[{name:'Harvest',days:1,season:'autumn'},{name:'Frost',days:1,season:'winter'}]}};
+ p.price=4;p.market={stockTarget:2,minPercent:50,maxPercent:150,location:'yard',seasonPercent:{autumn:75,winter:200}};validate(s);
+ assert.equal(marketPrice(s,p),3);assert.equal(marketPrice(s,p,'upper'),6);assert.equal(marketPrice(s,p,'lower'),2);
+ const harvest=act(s,'buy','hammer');assert.equal(harvest.result.success,true);assert.equal(harvest.state.economy.balances.a,7);assert.equal(harvest.state.economy.balances.shop,23);
+ const winter=structuredClone(s);winter.time=86400;assert.equal(marketPrice(winter,winter.targets.hammer.goods),6);const purchased=act(winter,'buy','hammer');assert.equal(purchased.result.success,true);assert.equal(purchased.state.economy.balances.a,4);assert.equal(purchased.state.economy.balances.shop,26);assert.deepEqual(resolve(purchased.state,req(winter,'buy','hammer'),'player'),purchased);
+ const fixed=structuredClone(winter);delete fixed.targets.hammer.goods.market;assert.equal(marketPrice(fixed,fixed.targets.hammer.goods),4);
+ const invalid=structuredClone(s);invalid.targets.hammer.goods.market.seasonPercent.winter=201;assert.throws(()=>validate(invalid),/invalid market pricing/);
+ });
