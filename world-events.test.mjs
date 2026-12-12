@@ -217,3 +217,26 @@ test('aperture events respect the actual unstable window, later cycles, and undi
  s.time=260;s.revision++;assert.deepEqual(advanceEvents(s,q(),{success:true}),[{id:'opening',status:'expired'}]);validateEvents(s);
  s.time=420;s.revision++;assert.deepEqual(advanceEvents(s,q(),{success:true}),[]);validateEvents(s);
 });
+
+test('DA-10 marriage celebration supply call requires a real family outcome, date and local need',()=>{
+ const s=setup();s.actors.a.location='port';s.families={house:{}};s.worldEventLaws.shortage.trigger={kind:'marriage',subject:'house',afterRevision:s.revision};s.worldEventLaws.shortage.notBefore=50;
+ s.goods.stocks.market.grain=8;validateEvents(s);
+ assert.equal(localEventBoundary(s,'a',100),Infinity);
+ s.time=5;s.revision++;const fake={success:false,revision:s.revision,social:{marriage:{house:'house'}}};assert.deepEqual(advanceEvents(s,{...q(),requestId:'failed-vows'},fake),[]);s.history['failed-vows']={result:fake};
+ s.time=10;s.revision++;const marriage={success:true,revision:s.revision,social:{marriage:{house:'house'}}};assert.deepEqual(advanceEvents(s,{...q(),requestId:'vows'},marriage),[]);s.history.vows={result:marriage};
+ assert.equal(localEventBoundary(s,'a',100),50);
+ s.time=50;s.revision++;s.goods.stocks.market.grain=10;assert.deepEqual(advanceEvents(s,q('a','other'),{success:true}),[]);
+ s.time=51;s.revision++;s.goods.stocks.market.grain=8;assert.deepEqual(advanceEvents(s,q('a','other'),{success:true}),[{id:'shortage',status:'open'}]);
+ assert.equal(s.worldEvents.shortage.openingTrigger,'vows');validateEvents(s);assert.equal(eventView(s,'b').worldEvents,undefined);
+ const wrong=structuredClone(s);wrong.worldEvents.shortage.openingTrigger='failed-vows';assert.throws(()=>validateEvents(wrong),/invalid world event/);
+ s.time=111;s.revision++;s.targets.deliver.goods.uses=0;const r={success:true,revision:s.revision,inventory:{kind:'sell'}};r.worldEvents=advanceEvents(s,q(),r);s.history.delivery={result:r};validateEvents(s);assert.equal(s.worldEvents.shortage.status,'resolved');
+});
+test('DA-10 migration or court judgment can open an authored response without a random event roll',()=>{
+ for(const kind of ['migration','judgment']){
+  const s=setup();s.actors.a.location='port';s.goods.stocks.market.grain=8;s.civilianSettlements={town:{}};s.justiceLaws={law:{}};s.justiceActions={crime:{law:'law'}};s.justiceCases={crime:{}};
+  s.worldEventLaws.shortage.trigger={kind,subject:kind==='migration'?'town':'law',afterRevision:s.revision};validateEvents(s);
+  s.time++;s.revision++;const r={success:true,revision:s.revision,...(kind==='migration'?{military:{kind:'relocate-residents',destination:'town',relocated:5}}:{justice:{kind:'adjudicate',caseId:'crime',status:'assessed'}})};
+  r.worldEvents=advanceEvents(s,{...q('a','other'),requestId:'trigger'},r);s.history.trigger={result:r};validateEvents(s);
+  assert.equal(s.worldEvents.shortage.openingTrigger,'trigger');assert.equal(r.worldEvents[0].status,'open');
+ }
+});
