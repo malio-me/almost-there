@@ -18,13 +18,26 @@ function validAdmissions(s,l){
  const sites=l.custody.admissions;
  return rec(sites)&&Object.keys(sites).length>0&&Object.entries(sites).every(([loc,x])=>id(loc)&&loc!==l.location&&only(x,['jurisdiction','fact'])&&id(x.jurisdiction)&&own(s.organisations,x.jurisdiction)&&id(x.fact)&&s.world?.facts[x.fact]?.entityId===x.jurisdiction&&s.world.facts[x.fact].kind==='fact');
 }
+function knowsCurrentJudgment(s,who,key){
+ const c=s.justiceCases[key];
+ return s.actors[who].knowledge.some(k=>{const x=judicialNotice(s,s.world?.facts[k]);return x?.caseId===key&&x.revision===(c.reviewedAt??c.judgedAt)&&['adjudicate','grant-relief','deny-relief'].includes(x.procedure);});
+}
+function bountyEligible(s,who,l,key,loc){
+ const x=l.custody?.bounty,c=s.justiceCases[key],a=s.actors[who],site=admissionSite(l,loc);
+ return !!x&&!!site&&live(s,who)&&own(s.organisations[x.guild]?.members,who)&&![c.suspect,c.judge,c.reviewer,caseVictim(s,key)].includes(who)&&a.knowledge.includes(l.fact)&&a.knowledge.includes(site.fact)&&a.knowledge.includes(x.fact)&&knowsCurrentJudgment(s,who,key);
+}
+function bountyAmount(s,who,l,key,loc){
+ if(!bountyEligible(s,who,l,key,loc))return 0;
+ const amount=l.custody.bounty.reward,b=s.economy.balances,reserve=s.organisations[l.jurisdiction].livelihood?.coinReserve??0;
+ return own(b,who)&&b[l.jurisdiction]-reserve>=amount&&Number.isSafeInteger(b[who]+amount)?amount:0;
+}
 function admissionOfficer(s,who,l,key,loc){
  const site=admissionSite(l,loc),a=s.actors[who],c=s.justiceCases[key];
  if(!site||!a||!officer(s,who,site.jurisdiction,'command')||!a.knowledge.includes(l.fact)||!a.knowledge.includes(site.fact))return false;
  if(loc===l.location)return true;
  // The local officer must have received the current judgment, not just
  // know a law or an obsolete sentence. Facts remain historical snapshots.
- return a.knowledge.some(k=>{const x=judicialNotice(s,s.world?.facts[k]);return x?.caseId===key&&x.revision===(c.reviewedAt??c.judgedAt)&&['adjudicate','grant-relief','deny-relief'].includes(x.procedure);});
+ return knowsCurrentJudgment(s,who,key);
 }
 const custodyDue=(l,c)=>c.relief===true?(l.review?.custodySeconds??l.custody.seconds):l.custody.seconds;
 function validReview(s,l){
@@ -105,7 +118,7 @@ export function registerJustice(s,inputs){
 export function validateJustice(s){
  for(const k of ['justiceLaws','justiceActions','justiceCases'])if(own(s,k)&&!rec(s[k]))throw Error('invalid justice registry');
  for(const [i,l] of Object.entries(s.justiceLaws??{}))if(!id(i)||!only(l,['jurisdiction','location','fact','fine','review','enforcement','custody','restitutionOnly','restitutionRequired','discretionaryPardon'])||!own(s.organisations,l.jurisdiction)||!own(s.economy?.balances,l.jurisdiction)||!id(l.location)||s.world?.facts[l.fact]?.entityId!==l.jurisdiction||!int(l.fine,0,1000000)||own(l,'discretionaryPardon')&&l.discretionaryPardon!==true||l.fine===0&&(!l.custody&&l.restitutionOnly!==true||own(l,'enforcement'))||own(l,'restitutionOnly')&&(l.restitutionOnly!==true||l.fine!==0||own(l,'custody'))||own(l,'restitutionRequired')&&(l.restitutionRequired!==true||l.restitutionOnly===true)||own(l,'review')&&!validReview(s,l)||own(l,'enforcement')&&(!only(l.enforcement,['graceSeconds','reserveCoins'])||!int(l.enforcement.graceSeconds,60,30*86400)||!int(l.enforcement.reserveCoins,0,1000000)))throw Error('invalid justice law');
- for(const l of Object.values(s.justiceLaws??{}))if(own(l,'custody')&&(!only(l.custody,['seconds','escapeRoutes','admissions'])||!int(l.custody.seconds,60,30*86400)||own(l.custody,'admissions')&&!validAdmissions(s,l)||own(l.custody,'escapeRoutes')&&(!Array.isArray(l.custody.escapeRoutes)||new Set(l.custody.escapeRoutes).size!==l.custody.escapeRoutes.length||l.custody.escapeRoutes.some(k=>!id(k)||!admissionSite(l,s.targets[k]?.location)||!s.targets[k]?.travel?.knowledge||s.targets[k].travel.to===s.targets[k].location))))throw Error('invalid custody term');
+ for(const l of Object.values(s.justiceLaws??{}))if(own(l,'custody')&&(!only(l.custody,['seconds','escapeRoutes','admissions','bounty'])||!int(l.custody.seconds,60,30*86400)||own(l.custody,'admissions')&&!validAdmissions(s,l)||own(l.custody,'bounty')&&(!only(l.custody.bounty,['guild','fact','reward'])||!own(s.organisations,l.custody.bounty.guild)||s.world?.facts[l.custody.bounty.fact]?.entityId!==l.jurisdiction||s.world.facts[l.custody.bounty.fact].kind!=='fact'||!int(l.custody.bounty.reward,1,1000000))||own(l.custody,'escapeRoutes')&&(!Array.isArray(l.custody.escapeRoutes)||new Set(l.custody.escapeRoutes).size!==l.custody.escapeRoutes.length||l.custody.escapeRoutes.some(k=>!id(k)||!admissionSite(l,s.targets[k]?.location)||!s.targets[k]?.travel?.knowledge||s.targets[k].travel.to===s.targets[k].location))))throw Error('invalid custody term');
  for(const [i,a] of Object.entries(s.justiceActions??{})){
   const t=s.targets[i],l=s.justiceLaws?.[a?.law];if(!t||!l||(a.kind==='admit-custody'?!admissionSite(l,t.location):t.location!==l.location)||!only(a,['law','kind','offense','lead','reserveOnly','attempts','witnesses','recipient','publicSettlement'])||!(a.kind==='offense'||sharedJusticeKinds.includes(a.kind))||reviewKinds.includes(a.kind)&&(!l.review||!t.context?.sharedJustice)||a.kind==='collect-fine'&&(!l.enforcement||!t.context?.sharedJustice)||a.kind==='admit-custody'&&(!l.custody||!t.context?.sharedJustice||!t.context.requiresKnowledge.includes(admissionSite(l,t.location)?.fact))||a.kind==='return-property'&&!t.context?.sharedJustice||l.fine===0&&a.kind==='pay'||a.kind==='pardon'&&(!l.discretionaryPardon||!t.context?.sharedJustice))throw Error('invalid justice action');
   if(a.kind==='offense'){
@@ -141,7 +154,8 @@ export function validateJustice(s){
   }
   if(c.custody){
    const x=c.custody,z=s.history?.[x.receipt]?.result,h=s.history?.[x.capture]?.result?.combat;
-   if(!l.custody||!only(x,['officer','receipt','capture','location','start','until','departure'])||!own(s.actors,x.officer)||[c.suspect,c.judge,caseVictim(s,i)].includes(x.officer)||!admissionSite(l,x.location)||x.location!==l.location&&z?.justice?.location!==x.location||!int(x.start,c.time,s.time)||x.until!==x.start+custodyDue(l,c)||!Number.isSafeInteger(x.until)||z?.success!==true||z.revision<=c.judgedAt||z.justice?.kind!=='admit-custody'||z.justice.caseId!==i||z.justice.custodyUntil!==x.until||z.justice.officer!==x.officer||z.justice.capture!==x.capture||h?.kind!=='control'||!['capture','maintain'].includes(h.mode)||h.phase!=='captured'||h.established!==true||h.actorId!==x.officer||h.opponent!==c.suspect||h.until<=x.start)throw Error('invalid judicial custody evidence');
+   if(!l.custody||!only(x,['officer','receipt','capture','location','start','until','departure','bounty'])||!own(s.actors,x.officer)||[c.suspect,c.judge,caseVictim(s,i)].includes(x.officer)||!admissionSite(l,x.location)||x.location!==l.location&&z?.justice?.location!==x.location||!int(x.start,c.time,s.time)||x.until!==x.start+custodyDue(l,c)||!Number.isSafeInteger(x.until)||z?.success!==true||z.revision<=c.judgedAt||z.justice?.kind!=='admit-custody'||z.justice.caseId!==i||z.justice.custodyUntil!==x.until||z.justice.officer!==x.officer||z.justice.capture!==x.capture||h?.kind!=='control'||!['capture','maintain'].includes(h.mode)||h.phase!=='captured'||h.established!==true||h.actorId!==x.officer||h.opponent!==c.suspect||h.until<=x.start)throw Error('invalid judicial custody evidence');
+   if(own(x,'bounty')&&(!l.custody.bounty||x.bounty!==l.custody.bounty.reward||z.justice.bounty!==x.bounty||z.justice.bountyRecipient!==x.officer)||!own(x,'bounty')&&own(z.justice,'bounty'))throw Error('invalid custody bounty receipt');
    if(own(x,'departure')){
     const d=x.departure,r=s.history?.[d?.receipt]?.result;
     if(!only(d,['receipt','time'])||!int(d.time,x.start,x.until-1)||d.time>s.time||r?.justiceCustody?.caseId!==i||r.justiceCustody.kind!=='departed-custody'||r.movement?.from!==x.location||r.movement.to===x.location)throw Error('invalid custody departure');
@@ -180,7 +194,7 @@ export function prepareJustice(s,q){
  }
  if(a.kind==='admit-custody'){
   const loc=s.targets[q.targetId].location;
-  if(!l.custody||!['assessed','paid'].includes(c.status)||c.custody||[c.suspect,c.judge,caseVictim(s,key)].includes(who)||!admissionOfficer(s,who,l,key,loc)||activeJudicialCustody(s,c.suspect)||s.actors[who].location!==loc||s.actors[c.suspect].location!==loc)return bad;
+  if(!l.custody||!['assessed','paid'].includes(c.status)||c.custody||[c.suspect,c.judge,caseVictim(s,key)].includes(who)||!admissionOfficer(s,who,l,key,loc)&&!bountyAmount(s,who,l,key,loc)||activeJudicialCustody(s,c.suspect)||s.actors[who].location!==loc||s.actors[c.suspect].location!==loc)return bad;
   const h=activeControl(s,who),end=s.time+s.targets[q.targetId].context.seconds;
   return h?.role==='holder'&&h.phase==='captured'&&h.victim===c.suspect&&h.until>end&&Number.isSafeInteger(end+custodyDue(l,c))?null:bad;
  }
@@ -222,9 +236,10 @@ export function applyJustice(s,q,result){
  }
  if(a.kind==='admit-custody'){
   const h=activeControl(s,who);if(h?.role!=='holder'||h.phase!=='captured'||h.victim!==c.suspect)return;
-  const location=s.targets[q.targetId].location;
+  const location=s.targets[q.targetId].location,bounty=bountyAmount(s,who,l,key,location);
   c.custody={officer:who,receipt:q.requestId,capture:h.receipt,location,start:s.time,until:s.time+custodyDue(l,c)};delete s.actors[c.suspect].combatHold;
-  return {kind:a.kind,caseId:key,status:c.status,officer:who,capture:h.receipt,custodyUntil:c.custody.until,...(location!==l.location?{location}:{})};
+  if(bounty){s.economy.balances[l.jurisdiction]-=bounty;s.economy.balances[who]+=bounty;c.custody.bounty=bounty;}
+  return {kind:a.kind,caseId:key,status:c.status,officer:who,capture:h.receipt,custodyUntil:c.custody.until,...(location!==l.location?{location}:{}),...(bounty?{bounty,bountyRecipient:who}:{})};
  }
  if(a.kind==='investigate'){c.status='investigated';c.investigator=who;c.investigatedAt=s.revision;}
  if(a.kind==='pardon'){c.status='pardoned';c.judge=who;c.judgedAt=s.revision;c.pardonReceipt=q.requestId;return {kind:a.kind,caseId:key,status:c.status,judge:who};}
@@ -249,7 +264,12 @@ export function judicialNotice(s,f){
 export function justiceView(s,who){
  const cases=Object.entries(s.justiceCases??{}).flatMap(([key,c])=>{const l=s.justiceLaws[caseLaw(s,key)],official=officer(s,who,l.jurisdiction,'command')||officer(s,who,l.jurisdiction,'appoint');if(c.suspect!==who&&(!official||c.status==='uninvestigated')&&!(own(c,'appealedAt')&&reviewOfficer(s,who,l)&&s.actors[who].knowledge.includes(l.fact)))return [];return [{id:key,law:caseLaw(s,key),suspect:c.suspect,...(caseVictim(s,key)?{victim:caseVictim(s,key)}:{}),...(s.history?.[c.receipt]?.result?.justice?.attempted?{attempted:true}:{}),status:c.status,...(l.fine>0&&['assessed','appealed','paid'].includes(c.status)?{fine:fineDue(l,c)}:{}),...(restitutionRequired(l)&&['assessed','appealed','paid'].includes(c.status)?{restitutionRequired:!c.restitution}:{}),...(own(c,'relief')?{relief:c.relief}:{}),...(own(c,'dueAt')?{dueAt:c.dueAt,overdue:enforceable(s,l,c)}:{}),...(c.collection?{collected:true}:{}),...(c.restitution?{propertyReturned:true}:{}),...(c.custody?{custodyUntil:c.custody.until,custodyStatus:c.custody.departure?'departed':c.custody.until<=s.time?'served':'confined'}:l.custody&&['assessed','appealed','paid'].includes(c.status)?{custodySeconds:custodyDue(l,c)}:{})}];});
  const notices=(s.actors[who]?.knowledge??[]).flatMap(fact=>{const x=judicialNotice(s,s.world?.facts[fact]);return x?[{fact,...x}]:[];});
- return {...(cases.length?{justiceCases:cases}:{}),...(notices.length?{judicialNotices:notices}:{})};
+ const bounties=Object.entries(s.justiceCases??{}).flatMap(([key,c])=>{
+  const l=s.justiceLaws[caseLaw(s,key)],loc=s.actors[who].location;
+  if(c.custody||!['assessed','paid'].includes(c.status)||!bountyEligible(s,who,l,key,loc))return [];
+  return [{caseId:key,suspect:c.suspect,jurisdiction:l.jurisdiction,reward:l.custody.bounty.reward,funded:!!bountyAmount(s,who,l,key,loc)}];
+ });
+ return {...(cases.length?{justiceCases:cases}:{}),...(notices.length?{judicialNotices:notices}:{}),...(bounties.length?{judicialBounties:bounties}:{})};
 }
 
 // Shared local court procedures are reusable across disclosed cases under the
@@ -272,11 +292,11 @@ export function justiceOptions(s,who,ready=()=>true){
 // substitute for contact, successful control, consent or prison admission.
 export function judicialApprehension(s,who){
  const a=s.actors[who],p=a?.agency?.personality;
- if(!p||p.diligence<60||!live(s,who))return [];
+ if(!p||!live(s,who))return [];
  const out=new Set();
  for(const [key,c] of Object.entries(s.justiceCases??{})){
   const law=caseLaw(s,key),l=s.justiceLaws[law],suspect=c.suspect;
-  if(!l.custody||c.custody||!['assessed','paid'].includes(c.status)||[suspect,c.judge,caseVictim(s,key)].includes(who)||!admissionOfficer(s,who,l,key,a.location)||!live(s,suspect)||s.actors[suspect].location!==a.location||activeJudicialCustody(s,suspect))continue;
+  if(!l.custody||c.custody||!['assessed','paid'].includes(c.status)||[suspect,c.judge,caseVictim(s,key)].includes(who)||!(p.diligence>=60&&admissionOfficer(s,who,l,key,a.location)||p.ambition>=p.caution+20&&bountyAmount(s,who,l,key,a.location))||!live(s,suspect)||s.actors[suspect].location!==a.location||activeJudicialCustody(s,suspect))continue;
   if(!Object.entries(s.justiceActions).some(([k,x])=>x.law===law&&x.kind==='admit-custody'&&s.targets[k].location===a.location&&s.targets[k].context.requiresKnowledge.every(f=>a.knowledge.includes(f))))continue;
   out.add(suspect);
  }

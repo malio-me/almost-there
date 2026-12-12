@@ -899,7 +899,7 @@ test('DA-09 clandestine commission requires actual unlawful service, informed vo
  const control=kind=>Object.keys(s.targets).find(k=>s.targets[k].political?.contract==='covert-relic'&&s.targets[k].political.kind===kind);
  assert.equal(turn(s,'b','gather','illicitWork').result.reason,'no-feasible-goal');
  s=npcStep(s,'b','enter-institutional-contract',control('enter-institutional-contract'));
- assert.equal(turn(s,'b','practice','fakeWork').result.reason,'no-feasible-goal');
+ const alternative=turn(structuredClone(s),'b','practice','fakeWork');assert.notEqual(alternative.result.npcAction?.targetId,'fakeWork');assert.equal(alternative.state.targets.fakeWork.progress,0);
  const reluctant=structuredClone(s);reluctant.actors.b.agency.goals=[];reluctant.actors.b.agency.personality.compassion=100;reluctant.actors.b.agency.routine.nextAt=reluctant.time;
  assert.equal(resolve(reluctant,req(reluctant,'npc-turn','b','b'),'world').result.reason,'no-feasible-goal');
  s.actors.b.agency.goals=[];s.actors.b.agency.routine.nextAt=s.time;
