@@ -354,3 +354,13 @@ test('DA-09 only disclosed receipt-backed court notices reveal historical decisi
  s.world.facts['fact-private-lead']={entityId:'court',revision:s.revision+1,judicialNotice:{receipt:'investigate'}};s.actors.outsider.knowledge.push('fact-private-lead');
  assert.equal(justiceView(s,'outsider').judicialNotices.length,1);
 });
+
+test('DA-09 an unrecognised foreign admission site cannot be registered as a court procedure',()=>{
+ const s=setup();s.justiceLaws.law.custody={seconds:60};
+ s.targets.foreign={location:'border',progress:0,context:{sharedJustice:true,uses:1,requiresKnowledge:['law-fact']}};
+ s.justiceActions.foreign={law:'law',kind:'admit-custody'};
+ assert.throws(()=>validateJustice(s),/justice action/);
+ s.justiceLaws.law.custody.admissions={border:{jurisdiction:'court',fact:'law-fact'}};
+ s.world.facts['law-fact'].kind='fact';validateJustice(s);
+ s.justiceLaws.law.custody.admissions.border.fact='missing';assert.throws(()=>validateJustice(s),/custody term/);
+});
