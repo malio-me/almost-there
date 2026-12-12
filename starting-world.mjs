@@ -467,6 +467,7 @@ function buildFoundation({campaignId,playerName,region,playerAge,seed=123456789,
  s=register(s,{arcaneSpells:advancedArcaneSpells()},'advanced-arcane-spells');
  for(const r of regions){for(const politics of politicalBatches(r,generatedWorld&&creation?.house?{house:creation.house,age:playerAge,seed:worldSeed,ancestry:{race:creation.race??'human',subtype:creation.subtype,mixedHeritage:creation.mixedHeritage}}:undefined,generatedWorld,progressionDifficulty))s=register(s,politics,r.id+'-politics-'+Object.keys(politics.families)[0]);const academy=applyEraDefinitions(academyBatch(r,progressionDifficulty),era),extra={targets:{}};for(const [key,t] of Object.entries(academy.targets))if(t.travel||t.social||key.startsWith('join-')||key.startsWith('leave-')||key.includes('-arcane-alternate-')||key.includes('-honours-')||key.endsWith('-public-preparation')||key.endsWith('-research-apprentice')||key.endsWith('-research-exam')===false&&key.endsWith('-public-preparation')){extra.targets[key]=t;delete academy.targets[key];}s=register(s,academy,r.id+'-academy');s=register(s,extra,r.id+'-academy-facilities');}
  // Local public instruction and an actual decipherable historical source.
+ {
  const languages=batch(),archive='valedorn-academy',location='valedorn-capital',notice='fact-old-imperial-inscription',translation='fact-old-imperial-translation';
  languages.facts[notice]=fact(archive,'A preserved Old Imperial inscription records an ancient waterway. Its script and technical terminology must be understood separately.');
  languages.facts[translation]={entityId:archive,kind:'fact',discovery:'resolved',text:'The inscription describes a raised spillway and a separate inspection passage; its builders distinguished drainage from navigable channels.'};
@@ -475,6 +476,7 @@ function buildFoundation({campaignId,playerName,region,playerAge,seed=123456789,
  languages.targets['translate-old-imperial-inscription']={location,progress:0,context:{description:'Decipher the Old Imperial waterway inscription',dc:1,cost:0,seconds:600,uses:1,requiresKnowledge:[notice],successFacts:[translation],research:{tools:{},samples:{},language:{profession:'linguistics',mastery:{'old-imperial-script':10,'hydraulic-terminology':10}}}}};
  for(const [region,skill] of [['dravaryn','dravaryn-script'],['elaris','elaris-speech'],['lythria','lythrian-nautical-terms']])languages.targets['study-'+skill]={location:region+'-capital',progress:0,profession:{...languages.targets['study-trade-speech'].profession,skill,employer:region+'-academy',development:{skills:[skill],challenge:45}}};
  s=register(s,languages,'language-instruction');
+ }
  s=register(s,continentalBirthRegions(regions),'continental-birth-regions');
  // Trial realm links require the registered Dravaryn capital; train only after regional entities exist.
  for(const [i,b] of martialTrainingBatches(martial.martialLaws['foundation-martial'],martial.martialTechniques,{entity,link,fact,route}).entries())s=register(s,b,'mc01-training-'+i);
@@ -512,12 +514,14 @@ function buildFoundation({campaignId,playerName,region,playerAge,seed=123456789,
  s=register(s,genesisTraining({batch,entity,link}),'genesis-training');
  for(const [i,b] of genesisAdvancedTraining(s).entries())s=register(s,b,'genesis-advanced-'+i);
  s=register(s,regionalMarketBatch({batch,entity,link,fact,person,career}),'regional-markets');
+ {
  const expedition=batch(),camp='highmere-survey-camp',origin='valedorn-ruin',notice='fact-highmere-survey-route';
  expedition.entities[camp]=entity('site','Highmere Survey Camp','An exposed survey site beyond the old ruins, reached by a full day on foot.',[link('entity',origin)]);
  expedition.facts[notice]=fact(origin,'The remote survey camp requires two trail rations and two sealed waters per leg. A field shelter prevents exposure damage. Carry supplies for the return journey as well.');
  expedition.targets['notice-highmere-survey-route']={location:origin,progress:0,context:{publicNotice:true,description:'Inspect the remote survey route notice',dc:1,cost:0,seconds:60,uses:1,requiresKnowledge:[],successFacts:[notice]}};
  for(const [id,from,to] of [['highmere-survey-out',origin,camp],['highmere-survey-back',camp,origin]])expedition.targets[id]={location:from,progress:0,travel:{to,cost:0,seconds:86400,requires:['walk'],knowledge:notice,journey:{supplies:{'trail-rations':2,'drinking-water':2},shelter:'field-shelter',exposure:6,fatigue:4,weather:[{season:'winter',condition:'Snow and freezing wind',visibility:'poor',durationPercent:150,extraExposure:4,closed:false},{season:'autumn',condition:'Heavy rain',visibility:'reduced',durationPercent:125,extraExposure:2,closed:false}]}}};
  s=register(s,expedition,'survey-expedition');
+ }
  const helpers=worldHelpers();
  const relief=stonepineServiceBatch(helpers);s=register(s,relief.inputs,'ironwatch-relief-district');
  for(const actorId of relief.actors){

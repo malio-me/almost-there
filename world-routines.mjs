@@ -47,7 +47,8 @@ export {prepareTravel};
 export function routeToward(s,a,destination){
  if(a.location===destination)return [];
  const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a);const routes=Object.entries(s.targets).filter(([,t])=>t.travel&&(!t.treatyAccess||actorId&&!prepareTreatyAccess(s,t,actorId)?.reason)&&(!t.beastUtility||t.beastUtility.actor===actorId)&&(!t.wildlifeInstinct||t.wildlifeInstinct.actor===actorId)&&t.travel.cost<=a.mana&&!prepareManifestedTravel(a,t,s).reason&&(!t.dimensionalGateAccess||actorId&&a.location===t.location&&!prepareGateTravel(s,actorId,t)?.reason));
- const duration=t=>prepareManifestedTravel(a,t,s).action.seconds;
+ const durations=new Map(routes.map(([,t])=>[t,t.travel.journey?prepareManifestedTravel(a,t,s).action.seconds:t.travel.seconds]));
+ const duration=t=>durations.get(t);
  const dist=new Map([[destination,0]]);
  for(let i=0;i<routes.length;i++){
   let changed=false;
