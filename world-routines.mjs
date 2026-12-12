@@ -47,13 +47,14 @@ export {prepareTravel};
 export function routeToward(s,a,destination){
  if(a.location===destination)return [];
  const actorId=Object.keys(s.actors).find(k=>s.actors[k]===a);const routes=Object.entries(s.targets).filter(([,t])=>t.travel&&(!t.treatyAccess||actorId&&!prepareTreatyAccess(s,t,actorId)?.reason)&&(!t.beastUtility||t.beastUtility.actor===actorId)&&(!t.wildlifeInstinct||t.wildlifeInstinct.actor===actorId)&&t.travel.cost<=a.mana&&!prepareManifestedTravel(a,t,s).reason&&(!t.dimensionalGateAccess||actorId&&a.location===t.location&&!prepareGateTravel(s,actorId,t)?.reason));
+ const duration=t=>prepareManifestedTravel(a,t,s).action.seconds;
  const dist=new Map([[destination,0]]);
  for(let i=0;i<routes.length;i++){
   let changed=false;
-  for(const [,t] of routes){const d=dist.get(t.travel.to);if(d===undefined||d>Number.MAX_SAFE_INTEGER-t.travel.seconds)continue;const v=d+t.travel.seconds;if(v<(dist.get(t.location)??Infinity)){dist.set(t.location,v);changed=true;}}
+  for(const [,t] of routes){const d=dist.get(t.travel.to);if(d===undefined||d>Number.MAX_SAFE_INTEGER-duration(t))continue;const v=d+duration(t);if(v<(dist.get(t.location)??Infinity)){dist.set(t.location,v);changed=true;}}
   if(!changed)break;
  }
- return routes.filter(([,t])=>t.location===a.location&&dist.has(t.travel.to)&&dist.get(t.travel.to)<dist.get(a.location)).sort(([i,x],[j,y])=>x.travel.seconds+dist.get(x.travel.to)-(y.travel.seconds+dist.get(y.travel.to))||(i<j?-1:i>j?1:0)).map(([id])=>id);
+ return routes.filter(([,t])=>t.location===a.location&&dist.has(t.travel.to)&&dist.get(t.travel.to)<dist.get(a.location)).sort(([i,x],[j,y])=>duration(x)+dist.get(x.travel.to)-(duration(y)+dist.get(y.travel.to))||(i<j?-1:i>j?1:0)).map(([id])=>id);
 }
 export function achieved(result){return result.success&&(!result.social||['welcomed','shared','accepted'].includes(result.social.outcome));}
 export function due(a,time){return !a.agency.routine||a.agency.routine.nextAt<=time;}
