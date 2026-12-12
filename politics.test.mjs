@@ -880,3 +880,30 @@ test('copper formation registered during play requires appropriation and separat
  const release={...req(s,'release-military','eastUnit-release-military'),inputs:{amount:20}},returned=resolve(s,release,'player');
  assert.equal(returned.result.status,'committed',JSON.stringify(returned.result));s=returned.state;assert.equal(s.economy.balances.east,100);assert.equal(s.economy.militaryFunds.east,0);validate(s);
 });
+
+test('DA-09 clandestine commission requires actual unlawful service, informed voluntary entry and conserved escrow',()=>{
+ let s=setup(true);s.economy.currencyUnit='copper';s.economy.balances.west=20;
+ s.actors.b.agency.personality.ambition=95;s.actors.b.agency.personality.compassion=10;
+ s.goods={items:{token:{name:'Sealed fictional relic',kind:'material'}},recipes:{},stocks:{a:{},b:{},c:{},east:{},west:{token:1}}};
+ s=npcStep(s,'b','set-objective','objective');
+ const notice='fact-private-commission',law='fact-relic-law',lead='fact-relic-lead';
+ const reg=author(s,{facts:{[notice]:{entityId:'west',kind:'fact',discovery:'narrative',text:'Private commission terms.'},[law]:{entityId:'west',kind:'fact',discovery:'narrative',text:'Unlawful removal is subject to judgment.'},[lead]:{entityId:'west',kind:'fact',discovery:'resolved',text:'A local investigative lead.'}},targets:{
+  openCovert:target('west','open-institutional-contract',{contract:'covert-relic',type:'clandestine',title:'Private relic commission',reward:5,opensAt:s.time,closesAt:s.time+1000,knowledge:notice,entries:{east:{objective:'research'}}}),
+  illicitWork:{location:'yard',progress:0,goods:{kind:'gather',item:'token',vendor:'west',quantity:1,price:0,cost:0,seconds:5,dc:1,uses:1,theft:{actor:'b'},requiresKnowledge:[notice]},affiliation:{id:'east',roles:['leader'],objective:'research',progress:2,standing:3}},
+  fakeWork:{location:'yard',progress:0,affiliation:{id:'east',roles:['leader'],objective:'research',progress:2}}
+ },justiceLaws:{relic:{jurisdiction:'west',location:'yard',fact:law,fine:2}},justiceActions:{illicitWork:{law:'relic',kind:'offense',lead,witnesses:['c']}}});
+ assert.equal(reg.result.status,'committed',JSON.stringify(reg.result));s=reg.state;
+ for(const actorId of ['b','c']){const r=resolve(s,{requestId:'private-terms-'+actorId,campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-reveal',inputs:{actorId,facts:[notice,law]}},'gm');assert.equal(r.result.status,'committed',JSON.stringify(r.result));s=r.state;}
+ s=npcStep(s,'c','open-institutional-contract','openCovert');
+ assert.equal(s.economy.balances.west,15);assert.equal(s.politics.contracts['covert-relic'].escrow,5);assert.equal(view(s,'a','player').institutionalContracts,undefined);
+ const control=kind=>Object.keys(s.targets).find(k=>s.targets[k].political?.contract==='covert-relic'&&s.targets[k].political.kind===kind);
+ assert.equal(turn(s,'b','gather','illicitWork').result.reason,'no-feasible-goal');
+ s=npcStep(s,'b','enter-institutional-contract',control('enter-institutional-contract'));
+ assert.equal(turn(s,'b','practice','fakeWork').result.reason,'no-feasible-goal');
+ const reluctant=structuredClone(s);reluctant.actors.b.agency.goals=[];reluctant.actors.b.agency.personality.compassion=100;reluctant.actors.b.agency.routine.nextAt=reluctant.time;
+ assert.equal(resolve(reluctant,req(reluctant,'npc-turn','b','b'),'world').result.reason,'no-feasible-goal');
+ s.actors.b.agency.goals=[];s.actors.b.agency.routine.nextAt=s.time;
+ const work=resolve(s,req(s,'npc-turn','b','b'),'world');assert.equal(work.result.status,'committed',JSON.stringify(work.result));assert.equal(work.result.npcAction.targetId,'illicitWork');s=work.state;
+ assert.equal(s.goods.stocks.b.token,1);assert.equal(s.goods.stocks.west.token??0,0);assert.equal(s.justiceCases.illicitWork.status,'uninvestigated');assert.ok(s.actors.c.knowledge.includes(lead));assert.equal(s.politics.contracts['covert-relic'].finish.institution,'east');
+ const before=s.economy.balances.east;s=npcStep(s,'b','claim-institutional-contract',control('claim-institutional-contract'));assert.equal(s.economy.balances.east,before+5);assert.equal(s.politics.contracts['covert-relic'].escrow,0);assert.equal(s.justiceCases.illicitWork.status,'uninvestigated');assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
+});

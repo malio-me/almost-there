@@ -18,8 +18,8 @@ const targetId=(key,org,kind)=>'contract-'+createHash('sha256').update(JSON.stri
 const responses=['enter-institutional-contract','claim-institutional-contract'];
 const receipt=(s,r)=>Object.values(s.history??{}).find(h=>h.result?.revision===r)?.result;
 function definition(s,p){
- if(!id(p.contract)||!own(s.organisations,p.org)||!['commission','competition'].includes(p.type)||typeof p.title!=='string'||!p.title.trim()||p.title.length>100||!positive(p.reward)||!uint(p.opensAt)||!positive(p.closesAt)||p.closesAt<=p.opensAt||s.world?.facts[p.knowledge]?.entityId!==p.org||s.world.facts[p.knowledge].kind!=='fact'||!rec(p.entries))return false;
- const entries=Object.entries(p.entries);if(p.type==='commission'?entries.length!==1:entries.length<2||entries.length>12)return false;
+ if(!id(p.contract)||!own(s.organisations,p.org)||!['commission','competition','clandestine'].includes(p.type)||typeof p.title!=='string'||!p.title.trim()||p.title.length>100||!positive(p.reward)||!uint(p.opensAt)||!positive(p.closesAt)||p.closesAt<=p.opensAt||s.world?.facts[p.knowledge]?.entityId!==p.org||s.world.facts[p.knowledge].kind!=='fact'||!rec(p.entries))return false;
+ const entries=Object.entries(p.entries);if(p.type!=='competition'?entries.length!==1:entries.length<2||entries.length>12)return false;
  let requirement;
  for(const [org,x] of entries){
   const obj=s.organisations[org]?.objectives[x?.objective];
@@ -33,6 +33,16 @@ export function validContractTarget(s,p,t){
  if(p.kind==='open-institutional-contract')return definition(s,p)&&!t.secret;
  const c=s.politics?.contracts?.[p.contract];
  return !!c&&own(c.entries,p.org)&&t.location===c.location&&p.uses<=1&&!t.secret;
+}
+// A clandestine commission uses ordinary affiliation objectives but only
+// an actual locally unlawful action can fulfil its agreed service.
+function illicitTarget(s,targetId,t){
+ return s.justiceActions?.[targetId]?.kind==='offense'&&!!t.goods?.theft;
+}
+export function willingIllicitService(s,a,targetId,t){
+ if(!illicitTarget(s,targetId,t)||s.actors[t.goods.theft.actor]!==a||!a.agency)return false;
+ const p=a.agency.personality,law=s.justiceLaws?.[s.justiceActions[targetId].law];
+ return p.ambition>=p.compassion+Math.floor(p.caution*(law&&a.knowledge.includes(law.fact)?1:0.5));
 }
 function status(s,c){return c.claim?'paid':c.finish?'completed':s.time>=c.closesAt?'expired':s.time<c.opensAt?'scheduled':'open';}
 function activeEntry(s,c,org){return c.entries[org]&&own(c.enrolled,org)&&!c.finish&&s.time>=c.opensAt&&s.time<c.closesAt;}
@@ -59,7 +69,7 @@ export function validateInstitutionalContracts(s,d){
   }
   if(c.finish){
    const x=c.finish,result=s.history[x.receipt]?.result,entry=c.entries[x.institution];
-   if(!only(x,['institution','receipt','time'])||!own(c.enrolled,x.institution)||!entry||!uint(x.time)||x.time<c.opensAt||x.time>c.closesAt||x.time>s.time||result?.success!==true||result.revision<=c.enrolled[x.institution].revision||result.affiliation?.id!==x.institution||result.affiliation.objective!==entry.objective||!result.affiliation.complete||result.institutionalContract?.id!==key||result.institutionalContract.kind!=='finish')throw Error('invalid institutional contract finish');
+   if(!only(x,['institution','receipt','time'])||!own(c.enrolled,x.institution)||!entry||!uint(x.time)||x.time<c.opensAt||x.time>c.closesAt||x.time>s.time||result?.success!==true||result.revision<=c.enrolled[x.institution].revision||result.affiliation?.id!==x.institution||result.affiliation.objective!==entry.objective||!result.affiliation.complete||result.institutionalContract?.id!==key||result.institutionalContract.kind!=='finish'||c.type==='clandestine'&&result.justice?.kind!=='offense')throw Error('invalid institutional contract finish');
   }
   if(c.claim){
    const x=c.claim,result=receipt(s,x.revision);
@@ -100,10 +110,16 @@ export function applyContract(s,q,p){
 }
 // An enrolled project contributes only within its agreed interval. Ordinary
 // work remains available after expiry or another entrant's victory.
-export function contractContributionAllowed(s,f,seconds){
+export function contractContributionAllowed(s,f,seconds,actorId,targetId){
  if(!f?.objective)return true;
  for(const c of Object.values(s.politics?.contracts??{})){
-  if(c.finish||s.time>=c.closesAt||!own(c.enrolled,f.id)||c.entries[f.id]?.objective!==f.objective)continue;
+  if(c.entries[f.id]?.objective!==f.objective)continue;
+  if(c.type==='clandestine'){
+   const t=s.targets[targetId];
+   if(!activeEntry(s,c,f.id)||!s.actors[actorId]?.knowledge.includes(c.knowledge)||!proof(s,c,f.id)||!illicitTarget(s,targetId,t)||seconds>c.closesAt-s.time)return false;
+   continue;
+  }
+  if(c.finish||s.time>=c.closesAt||!own(c.enrolled,f.id))continue;
   if(s.time<c.opensAt||seconds>c.closesAt-s.time)return false;
  }
  return true;
@@ -114,6 +130,7 @@ export function recordInstitutionalContract(s,q,result){
  const v=result.affiliation;if(!result.success||!v?.complete)return null;
  for(const [key,c] of Object.entries(s.politics?.contracts??{})){
   if(c.finish||!own(c.enrolled,v.id)||c.entries[v.id]?.objective!==v.objective||s.time-result.elapsed<c.opensAt||s.time>c.closesAt)continue;
+  if(c.type==='clandestine'&&(result.justice?.kind!=='offense'||!illicitTarget(s,q.targetId,s.targets[q.targetId])))continue;
   c.finish={institution:v.id,receipt:q.requestId,time:s.time};
   return {id:key,kind:'finish',institution:v.id,reward:c.reward,time:s.time};
  }
@@ -136,10 +153,15 @@ export function institutionalContractGoals(s,a){
    if(!own(s.organisations[org].members,a))continue;
    const enter=targetId(key,org,'enter-institutional-contract'),claim=targetId(key,org,'claim-institutional-contract');
    if(n.politicalStrategy&&authority(s,org,a)&&actor.location===c.location){
-    if(!c.finish&&!own(c.enrolled,org)&&s.time<c.closesAt&&proof(s,c,org)&&n.personality.ambition+n.personality.diligence>=n.personality.caution+40)out.push({id:enter,targetId:enter,intent:'enter-institutional-contract',source:'institutional-contract',motive:'duty',priority:55,repeat:false,done:false});
+    if(!c.finish&&!own(c.enrolled,org)&&s.time<c.closesAt&&proof(s,c,org)&&n.personality.ambition+n.personality.diligence>=n.personality.caution+40&&(c.type!=='clandestine'||n.personality.ambition>=n.personality.compassion+n.personality.caution))out.push({id:enter,targetId:enter,intent:'enter-institutional-contract',source:'institutional-contract',motive:'duty',priority:55,repeat:false,done:false});
     if(c.finish?.institution===org&&!c.claim&&treasury(s,org,a))out.push({id:claim,targetId:claim,intent:'claim-institutional-contract',source:'institutional-contract',motive:'duty',priority:85,repeat:false,done:false});
    }
-   if(!activeEntry(s,c,org)||!n.politicalStrategy&&!s.organisations[org].livelihood&&!n.militaryStrategy)continue;
+   if(!activeEntry(s,c,org))continue;
+   if(c.type==='clandestine'){
+    for(const [targetId,t] of Object.entries(s.targets))if(!t.secret&&!t.opportunity&&t.location===actor.location&&t.affiliation?.id===org&&t.affiliation.objective===x.objective&&t.goods?.uses&&t.goods.requiresKnowledge?.every(k=>actor.knowledge.includes(k))&&willingIllicitService(s,actor,targetId,t))out.push({id:targetId,targetId,intent:'gather',source:'institutional-contract',motive:'growth',priority:68,repeat:false,done:false});
+    continue;
+   }
+   if(!n.politicalStrategy&&!s.organisations[org].livelihood&&!n.militaryStrategy)continue;
    for(const [targetId,t] of Object.entries(s.targets))if(t.location===actor.location&&!t.secret&&!t.opportunity&&t.affiliation?.id===org&&t.affiliation.objective===x.objective&&(t.profession?.kind==='work'&&t.profession.uses&&(n.politicalStrategy||s.organisations[org].livelihood)||t.combat?.kind==='battlefield'&&t.context?.actorId===a&&t.context.uses&&n.militaryStrategy?.campaigns.includes(t.combat.campaign)&&contractedBattlefieldService(s,a,t,t.context.seconds)))out.push({id:targetId,targetId,intent:t.combat?'attempt':'work',source:'institutional-contract',motive:'duty',priority:68,repeat:true,done:false});
   }
  }
