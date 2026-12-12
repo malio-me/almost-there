@@ -693,3 +693,8 @@ test('explicit personal record exposes native-chat sections from the same author
  const normal=contextualWindows(v,{actorId:'a'});assert.equal(normal.personalRecord,undefined);assert.deepEqual(normal.windows.map(x=>x.kind),['character']);
  assert.equal(JSON.stringify(v),before);
 });
+
+ test('copper political record displays disclosed project rewards and only authorised escrow',()=>{
+ const v={revision:1,time:0,currencyUnit:'copper',living:{name:'Treasurer',health:{hp:100,maxHp:100}},institutionalContracts:[{title:'Bridge repairs',status:'open',reward:15000,projectFunds:15000},{title:'Foreign research prize',status:'open',reward:5000}]};
+ const p=contextualWindows(v,{records:['politics']}).windows.find(x=>x.kind==='politics');assert.ok(p.rows.some(x=>x.label==='Published reward'&&x.value==='1 gold · 50 silver'));assert.equal(p.rows.filter(x=>x.label==='Project funds remaining').length,1);assert.equal(p.rows.find(x=>x.label==='Project funds remaining').value,'1 gold · 50 silver');
+ });

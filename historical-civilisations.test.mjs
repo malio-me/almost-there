@@ -20,7 +20,7 @@ import {sacredServiceActions} from './starting-world-divine.mjs';
 const base={seed:489137,worldRegion:'asteria',physicalEndurance:false};
 test('era-dependent society has real species composition, lineage authority and a playable noncanonical settlement',()=>{
  const d=prepareStartingWorld({...base,campaignId:'era-polity-beasts',era:'beasts'}),s=d.state,org='era-polity-authority',loc='era-polity-capital';
- assert.equal(s.world.entities['era-polity'].kind,'kingdom');
+ assert.equal(s.world.entities['era-polity'].kind,'kingdom');assert.equal(s.economy.balances[org]+(s.economy.militaryFunds?.[org]??0),100000);
  assert.ok(localMortalWeights(s,loc)['era-velari']>localMortalWeights(s,loc).beastfolk);
  assert.equal(s.actors['era-polity-leader'].living.race,'era-velari');
  assert.ok(naturalCapabilities(s.actors['era-polity-leader'].living,s).includes('climb-rock'));

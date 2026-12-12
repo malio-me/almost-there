@@ -1747,3 +1747,14 @@ test('DA-02 local market pressure changes actual finite quote within remote boun
  const {monetaryRows}=await import('./currency.mjs');const raw=[{rows:[{label:'Coins',value:15000,unit:'coins'}],sections:[{title:'Quote',rows:[{label:'Price',value:15000,unit:'coins'},{label:'Quantity',value:2}]}]}];
  const shown=monetaryRows(raw,'copper');assert.equal(shown[0].rows[0].value,'1 gold · 50 silver');assert.equal(shown[0].sections[0].rows[0].value,'1 gold · 50 silver');assert.equal(shown[0].sections[0].rows[1].value,2);assert.equal(raw[0].sections[0].rows[0].value,15000);assert.deepEqual(monetaryRows(raw,undefined),raw);assert.deepEqual(monetaryRows(shown,'copper'),shown);
  });
+
+ test('DA-02 seasonal market quotations use the actual local calendar and bounded ordinary trade settlement',async()=>{
+ const {marketPrice}=await import('./goods.mjs');const s=setup(true),p=s.targets.hammer.goods;
+ s.calendars={common:{name:'Local calendar',era:'Test Era',year:1,day:0,second:0,weekday:0,weekdays:['Firstday'],months:[{name:'Harvest',days:1,season:'autumn'},{name:'Frost',days:1,season:'winter'}]}};
+ p.price=4;p.market={stockTarget:2,minPercent:50,maxPercent:150,location:'yard',seasonPercent:{autumn:75,winter:200}};validate(s);
+ assert.equal(marketPrice(s,p),3);assert.equal(marketPrice(s,p,'upper'),6);assert.equal(marketPrice(s,p,'lower'),2);
+ const harvest=act(s,'buy','hammer');assert.equal(harvest.result.success,true);assert.equal(harvest.state.economy.balances.a,7);assert.equal(harvest.state.economy.balances.shop,23);
+ const winter=structuredClone(s);winter.time=86400;assert.equal(marketPrice(winter,winter.targets.hammer.goods),6);const purchased=act(winter,'buy','hammer');assert.equal(purchased.result.success,true);assert.equal(purchased.state.economy.balances.a,4);assert.equal(purchased.state.economy.balances.shop,26);assert.deepEqual(resolve(purchased.state,req(winter,'buy','hammer'),'player'),purchased);
+ const fixed=structuredClone(winter);delete fixed.targets.hammer.goods.market;assert.equal(marketPrice(fixed,fixed.targets.hammer.goods),4);
+ const invalid=structuredClone(s);invalid.targets.hammer.goods.market.seasonPercent.winter=201;assert.throws(()=>validate(invalid),/invalid market pricing/);
+ });

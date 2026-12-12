@@ -1056,5 +1056,6 @@ test('copper genesis separates ordinary purchasing power from institutional capi
  const houses=Object.keys(s.organisations).filter(id=>s.world.entities[id]?.kind==='noble-house');assert.ok(houses.length);for(const id of houses)assert.equal(s.economy.balances[id],10000);
  assert.equal(s.targets['buy-iron-training-weights'].goods.price,30);assert.equal(s.targets['buy-fine-steel-sword'].goods.price,250);assert.equal(s.targets['buy-exceptional-aether-crystal'].goods.price,15000);
  const q=req(s,'buy','buy-iron-training-weights');assert.equal(resolve(s,q,'player').result.reason,'funds');
+ assert.deepEqual(s.targets['grain-road-buy'].goods.market.seasonPercent,{winter:125,autumn:80});
  const food=s.targets['grain-road-buy'].goods.price,work=s.targets['power-bridgewardens-assignment'].profession.wage;assert.equal(food,3);assert.equal(work,3);assert.ok(s.organisations['asteria-academy'].academy.tuition>s.organisations['lythria-academy'].academy.tuition);
 });

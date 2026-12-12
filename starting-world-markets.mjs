@@ -24,8 +24,8 @@ export function regionalMarketBatch(h){
   b.items[x.item]={name:x.name,kind:x.kind};b.stocks[source][x.item]=24;
   b.facts[info]=fact(source,x.name+' has a reference quotation for lots of two of '+x.buy+' copper at '+markets[x.from][0]+'. '+markets[x.to][0]+' posts a '+x.sell+'-copper minimum purchase order per lot. Actual stock, regional conditions, price and available funds can change before arrival.');
   const location=x.from+'-capital',base={cost:0,seconds:300,dc:0,uses:12,item:x.item,quantity:2};
-  b.targets[buy]={location,progress:0,goods:{...base,kind:'buy',vendor:source,price:x.buy,market:{stockTarget:24,minPercent:50,maxPercent:200,location},tradeStudy:{profession:'commerce',skill:'accounting',challenge:30}}};
-  b.targets[sell]={location:x.to+'-capital',progress:0,goods:{...base,kind:'sell',vendor:dest,price:x.sell,market:{stockTarget:2,minPercent:100,maxPercent:200,location:x.to+'-capital'},tradeStudy:{profession:'commerce',skill:'accounting',challenge:40}}};
+  b.targets[buy]={location,progress:0,goods:{...base,kind:'buy',vendor:source,price:x.buy,market:{stockTarget:24,minPercent:50,maxPercent:200,location,...(x.kind==='food'?{seasonPercent:{winter:125,autumn:80}}:{})},tradeStudy:{profession:'commerce',skill:'accounting',challenge:30}}};
+  b.targets[sell]={location:x.to+'-capital',progress:0,goods:{...base,kind:'sell',vendor:dest,price:x.sell,market:{stockTarget:2,minPercent:100,maxPercent:200,location:x.to+'-capital',...(x.kind==='food'?{seasonPercent:{winter:125,autumn:80}}:{})},tradeStudy:{profession:'commerce',skill:'accounting',challenge:40}}};
   person(b,{id:actor,name:x.merchant,location,age:32,story:x.merchant+' is an independent travelling merchant who knows the published '+x.name+' quotations.',traits:x.traits,job:career('commerce',['accounting'],9,8),org:source,share:[info]});
   b.actors[actor].agency.livelihood={coinReserve:2,stock:{},opportunities:{[buy]:info,[sell]:info},commerce:[{buy,sell,margin:1}]};
   b.targets['read-'+x.id]={location,progress:0,social:{npc:actor,kind:'request-knowledge',topic:info,seconds:300}};
