@@ -1076,3 +1076,24 @@ test('copper genesis separates ordinary purchasing power from institutional capi
  act('buy','buy-valedorn-field-shelter');act('move','road-valedorn-ruin');act('attempt','notice-highmere-survey-route');
  assert.equal(view(s,'a','player').journeyOptions[0].available,true);const r=act('move','highmere-survey-out');assert.equal(r.movement.journey.sheltered,true);assert.equal(s.actors.a.location,'highmere-survey-camp');assert.equal(s.goods.stocks.a['trail-rations'],undefined);assert.equal(view(s,'a','player').journeyOptions[0].available,false);validate(s);
  });
+
+test('DA-11 a term may contain separately earned and independently published subject examinations',async()=>{
+ const {academicGoals}=await import('./academy-assessments.mjs');
+ let s=start('asteria'),a='asteria-student-3';
+ const turn=(targetId,intent)=>{s.actors[a].agency.goals=[{id:'term-study',intent,targetId,motive:'growth',priority:100,repeat:false,done:false}];const q={...req(s,'npc-turn',a),actorId:a},r=resolve(s,q,'world');assert.equal(r.result.success,true,JSON.stringify(r.result));s=r.state;validate(s);return r.result;};
+ s.time=3600;turn('asteria-research-apprentice','apprentice');clock(s,86400);
+ const original=s.targets['asteria-research-exam'];
+ for(const track of ['theory','application']){
+  const qualification='term-'+track;s.economy.professions.scholarship.qualifications.push(qualification);
+  const x=structuredClone(original);x.profession.qualification=qualification;x.profession.assessment={...x.profession.assessment,track};s.targets[qualification]=x;
+ }
+ s.actors[a].agency.goals=[];assert.ok(academicGoals(s,a).some(g=>g.targetId==='term-theory'));
+ assert.equal(turn('term-theory','qualify').occupation.assessment.track,'theory');
+ clock(s,86400*2);assert.equal(turn('term-application','qualify').occupation.assessment.track,'application');
+ const v=view(s,a,'world');assert.deepEqual(v.academicAssessments.map(x=>x.track),['theory','application']);
+ assert.equal(v.academicBoards.find(x=>x.track==='theory').entries[0].actor,a);
+ assert.equal(v.academicBoards.find(x=>x.track==='application').entries[0].score,40);
+ assert.equal(v.academicBoards.find(x=>!x.track).entries.length,0);
+ assert.equal(view(s,'a','player').academicBoards,undefined);
+ const bad=structuredClone(s);Object.values(bad.academicAssessments)[0].track='invented';assert.throws(()=>validate(bad),/invalid academic assessment record/);
+});
