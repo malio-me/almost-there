@@ -1059,3 +1059,13 @@ test('copper genesis separates ordinary purchasing power from institutional capi
  assert.deepEqual(s.targets['grain-road-buy'].goods.market.seasonPercent,{winter:125,autumn:80});
  const food=s.targets['grain-road-buy'].goods.price,work=s.targets['power-bridgewardens-assignment'].profession.wage;assert.equal(food,3);assert.equal(work,3);assert.ok(s.organisations['asteria-academy'].academy.tuition>s.organisations['lythria-academy'].academy.tuition);
 });
+
+ test('DA-04 public education earns script and specialist vocabulary before an actual ancient inscription can be translated',()=>{
+ let s=start();const act=(intent,targetId)=>{const q=req(s,intent,targetId),r=resolve(s,q,'player');if(r.result.status==='committed'){s=r.state;assert.deepEqual(resolve(s,q,'player').result,r.result);}return r.result;};
+ assert.equal(act('attempt','old-imperial-notice').success,true);const target='translate-old-imperial-inscription',fact='fact-old-imperial-translation';
+ assert.equal(act('attempt',target).reason,'language-comprehension');assert.ok(!s.actors.a.knowledge.includes(fact));
+ assert.equal(act('apprentice','study-old-imperial-speech').success,true);assert.equal(act('attempt',target).reason,'language-comprehension');
+ assert.equal(act('apprentice','study-old-imperial-script').success,true);assert.equal(act('attempt',target).reason,'language-comprehension');
+ assert.equal(act('apprentice','study-hydraulic-terminology').success,true);assert.equal(view(s,'a','player').researchOptions.find(x=>x.targetId===target).languageReady,true);
+ const before=s.time;assert.equal(act('attempt',target).success,true);assert.equal(s.time,before+600);assert.ok(s.actors.a.knowledge.includes(fact));assert.equal(act('attempt',target).reason,'already-researched');validate(s);
+ });

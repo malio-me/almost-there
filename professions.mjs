@@ -44,6 +44,16 @@ function professionalApplication(p){
 const masteryMinimum=v=>uint(v)&&v>=10&&v<=100?v:skillDegrees.find(d=>d.name===v)?.minimum;
 const masteryRequirements=(d,m)=>rec(m)&&Object.keys(m).length>0&&Object.entries(m).every(([k,v])=>d.skills.includes(k)&&masteryMinimum(v)!==undefined);
 const meetsMastery=(c,m)=>Object.entries(m??{}).every(([k,v])=>masteryValue(c,k)>=masteryMinimum(v));
+// Language is a contextual application of existing professional mastery.
+export function validLanguageRequirement(s,r){
+ const d=own(s.economy?.professions,r?.profession)?s.economy.professions[r.profession]:null;
+ return !!d&&only(r,['profession','mastery'])&&masteryRequirements(d,r.mastery);
+}
+export function languageReady(a,r){
+ if(r===undefined)return true;
+ const c=own(a.career,r.profession)?a.career[r.profession]:null;
+ return !!c&&meetsMastery(c,r.mastery);
+}
 // A known occupation or examination can motivate further training in an
 // already acquired skill. Use the same named/numeric mastery thresholds
 // as ordinary professional preparation; practice cannot satisfy a target

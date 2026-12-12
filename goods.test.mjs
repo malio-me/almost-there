@@ -1118,14 +1118,16 @@ test('workshop inspection exposes known local designs and appraised stock, then 
  assert.deepEqual(await executeGameplay(provider,request,'player',{worldTurns:0}),done);assert.equal(writes,1);
 });
 
-test('graded manuscripts transfer earned facts to a new owner through ordinary paid-time study without granting mastery',()=>{
+for(const linguistic of [false,true])test('graded manuscripts transfer earned facts to a new owner through ordinary paid-time study without granting mastery'+(linguistic?' (script comprehension)':''),()=>{
  let s=prepared(true);
  const inputs={entities:{archive:{kind:'site',name:'Archive',summary:'Recovered agricultural records.',links:[]}},facts:{'fact-language':{entityId:'archive',kind:'fact',discovery:'narrative',text:'The archive language.'},'fact-irrigation':{entityId:'archive',kind:'fact',discovery:'resolved',text:'A demonstrated irrigation principle.'},'fact-drainage':{entityId:'archive',kind:'fact',discovery:'resolved',text:'A demonstrated drainage principle.'}},professions:{scribal:{skills:['writing'],qualifications:[],levels:[{cp:0,title:'Scribe'}]}},items:{paper:{name:'Paper',kind:'material',material:{grade:1,rarity:'common',purity:100,condition:100,origin:'Workshop',form:'sheet',properties:{},traits:[]}},manual:{name:'Irrigation manual',kind:'book'}},stocks:{archive:{paper:2}},recipes:{write:{inputs:{paper:1},outputs:{manual:1},tools:{hammer:1},failure:{scrap:1},creation:{profession:'scribal',skills:['writing'],challenge:10,properties:{},manuscript:{facts:['fact-irrigation'],requiresKnowledge:['fact-language'],subjectGrade:6,seconds:60}}}},targets:{paper:target('gather',{item:'paper',vendor:'archive',quantity:1,price:0}),write:target('craft',{recipe:'write',dc:1})}};
+ if(linguistic){inputs.professions.linguistics={skills:['archive-script'],qualifications:[],levels:[{cp:0,title:'Linguist'}]};inputs.recipes.write.creation.manuscript.language={profession:'linguistics',mastery:{'archive-script':10}};}
  let o=author(s,inputs);assert.equal(o.result.status,'committed',JSON.stringify(o.result));s=o.state;
  s.actors.a.career={scribal:{cp:0,skills:['writing'],qualifications:[],reputation:0,mastery:{writing:90}}};
  s=step(s,'gather','paper');reject(s,'craft','write','manuscript-knowledge');
  // Earn the content through a real contextual investigation, not GM reveal.
  o=author(s,{targets:{study:{location:'yard',progress:0,context:{actorId:'a',description:'Interpret the irrigation evidence.',dc:1,cost:0,seconds:30,uses:1,requiresKnowledge:[],successFacts:['fact-language','fact-irrigation','fact-drainage']}}}});assert.equal(o.result.status,'committed',JSON.stringify(o.result));s=step(o.state,'attempt','study');
+ if(linguistic){reject(s,'craft','write','manuscript-comprehension');s.actors.a.career.linguistics={cp:0,skills:['archive-script'],qualifications:[],reputation:0};}
  o=act(s,'craft','write');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.success,true);s=o.state;
  const book=o.result.inventory.creation.item,record=s.goods.items[book].creationRecord;
  assert.equal(record.grade,Math.max(1,Math.floor(6*record.quality/100)));assert.ok(record.grade>1);assert.equal(s.goods.stocks.a.paper,undefined);
@@ -1155,8 +1157,9 @@ test('graded manuscripts transfer earned facts to a new owner through ordinary p
  o=act(s,'buy','buyBook','b','reader');assert.equal(o.result.status,'committed',JSON.stringify(o.result));s=o.state;s.actors.b.location='field';
  assert.equal(resolve(s,request(),'reader').result.reason,'manuscript-comprehension');
  o=resolve(s,{requestId:'reader-language',campaignId:s.campaignId,expectedRevision:s.revision,rulesVersion:s.rulesVersion,intent:'gm-reveal',inputs:{actorId:'b',facts:['fact-language']}},'gm');assert.equal(o.result.status,'committed');s=o.state;
+ if(linguistic){assert.equal(resolve(s,request(),'reader').result.reason,'manuscript-comprehension');s.actors.b.career={linguistics:{cp:0,skills:['archive-script'],qualifications:[],reputation:0}};}
  const q=request(),before=s.time;assert.ok(view(s,'b','reader').portableItems.some(x=>x.intent==='read'&&x.item===book));
- o=resolve(s,q,'reader');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.success,true);assert.equal(o.state.time,before+60);assert.deepEqual(o.result.inventory.learned,['fact-irrigation']);assert.equal(o.state.goods.stocks.b[book],1);assert.equal(o.state.actors.b.career,undefined);assert.deepEqual(resolve(o.state,q,'reader').result,o.result);
+ o=resolve(s,q,'reader');assert.equal(o.result.status,'committed',JSON.stringify(o.result));assert.equal(o.result.success,true);assert.equal(o.state.time,before+60);assert.deepEqual(o.result.inventory.learned,['fact-irrigation']);assert.equal(o.state.goods.stocks.b[book],1);assert.deepEqual(o.state.actors.b.career,s.actors.b.career);assert.deepEqual(resolve(o.state,q,'reader').result,o.result);
  s=o.state;assert.equal(resolve(s,request(),'reader').result.reason,'already-read');assert.deepEqual(decode(JSON.stringify(s),s.campaignId),s);
  const forged=structuredClone(s);forged.goods.items[book].creationRecord.grade++;assert.throws(()=>validate(forged),/crafted item provenance/);
 });

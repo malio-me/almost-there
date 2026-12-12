@@ -681,3 +681,11 @@ test('direct local negotiated goods exchanges and gifts use real personal stock 
  const empty=structuredClone(s);delete empty.goods.stocks.b;
  const delivered=dialogue(empty,{...terms,price:0});assert.equal(delivered.result.social.outcome,'accepted');assert.deepEqual(delivered.state.goods.stocks.b,{ore:2});validate(delivered.state);
 });
+
+ test('DA-04 explicitly language-bound discourse requires both speakers to understand, without restricting ordinary greetings',()=>{
+ let s=setup();s.economy={balances:{a:10,b:10},professions:{linguistics:{skills:['old-speech','old-script'],qualifications:[],levels:[{cp:0,title:'Linguist'}]}}};
+ const career=skill=>({linguistics:{cp:0,skills:[skill],qualifications:[],reputation:0}});s.targets['public-fact'].social.language={profession:'linguistics',mastery:{'old-speech':10}};s.actors.a.career=career('old-script');s.actors.b.career=career('old-speech');
+ reject(s,'interact','public-fact','language-comprehension');const hello=act(s,'interact','greet');assert.equal(hello.result.status,'committed');s=hello.state;
+ s.actors.a.career=career('old-speech');s.actors.b.career=career('old-script');reject(s,'interact','public-fact','language-comprehension');s.actors.b.career=career('old-speech');
+ const shared=act(s,'interact','public-fact');assert.equal(shared.result.status,'committed');assert.ok(shared.state.actors.a.knowledge.includes('public-fact'));assert.deepEqual(shared.state.actors.a.career,s.actors.a.career);validate(shared.state);
+ });

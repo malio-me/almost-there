@@ -15,7 +15,7 @@ import {divineIntents} from './divine-identity.mjs';
 import {estateIntents} from './lifecycle.mjs';
 import {politicalIntents,politicalGoalAdjustment,politicalOpportunityAllowed} from './politics.mjs';
 import {justiceGoals} from './justice.mjs';
-import {hasCredential,prepareMentorshipDialogue,mentorshipGoals} from './professions.mjs';
+import {hasCredential,prepareMentorshipDialogue,mentorshipGoals,validLanguageRequirement,languageReady} from './professions.mjs';
 import {validateStewardship,civilianGoals} from './civilian-economy.mjs';
 import {validateLivelihood,livelihoodGoals} from './npc-livelihood.mjs';
 import {eventGoals} from './world-events.mjs';
@@ -72,6 +72,7 @@ function validateAgencyRecord(s,actorId,nonNpcControllers,allowedIntents){
 export function validateSocial(s,t){
  const p=t.social;
  if(!rec(p)||!id(p.npc)||!s.actors[p.npc]?.agency||!['greet','request-knowledge','expedition-agreement'].includes(p.kind)||!uint(p.seconds)||p.seconds===0||p.kind==='request-knowledge'&&!label(p.topic)||p.kind==='greet'&&Object.hasOwn(p,'topic')||t.healthCare||t.nativePractice||t.nativeChallenge||t.physical)throw Error('invalid social target');
+ if(p.language!==undefined&&(!['greet','request-knowledge'].includes(p.kind)||!validLanguageRequirement(s,p.language)))throw Error('invalid social language');
  if(p.kind==='expedition-agreement'){
   const job=s.targets[p.report],r=job?.profession?.surveyReport;
   if(Object.keys(p).some(k=>!['npc','kind','seconds','leader','report'].includes(k))||!s.actors[p.leader]?.living||p.leader===p.npc||r?.companion!==p.npc||s.targets[r.agreement]!==t||job.location!==t.location)throw Error('invalid expedition agreement');
@@ -285,6 +286,7 @@ export function prepareInteraction(s,a,t,q){
  if(!consent&&!populationAdult(s,npcId)&&!(p.kind==='greet'&&ordinaryDialogue(q.inputs)&&populationCanConverse(s,npcId)))return {reason:'population-minor'};
  if(npc.location!==a.location||!artifactSpiritActive(s,npcId))return {reason:'access'};
  if(npc.living.health.hp===0)return {reason:'patient-unresponsive'};
+ if(!consent&&(!languageReady(a,p.language)||!languageReady(npc,p.language)))return {reason:'language-comprehension'};
  const seconds=consent?p.consentSeconds:p.seconds;
  if(consent&&(!p.uses||s.time>Number.MAX_SAFE_INTEGER-seconds-p.consentWindow))return {reason:!p.uses?'supplies':'overflow'};
  const n=npc.agency,r=relation(n,q.actorId),disposition=r.trust-r.resentment;
